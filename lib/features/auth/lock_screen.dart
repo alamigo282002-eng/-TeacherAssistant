@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../core/widgets/app_scale_button.dart';
+import '../../core/widgets/app_toast.dart';
 import '../settings/settings_provider.dart';
 import '../shell/main_shell.dart';
 import 'lock_provider.dart';
@@ -25,6 +27,11 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   bool _isAuthenticating = false;
   late AnimationController _shakeController;
 
+  // Rate Limiting (حماية من التخمين المتكرر)
+  int _failedAttempts = 0;
+  int _lockoutSecondsRemaining = 0;
+  Timer? _lockoutTimer;
+
   @override
   void initState() {
     super.initState();
@@ -40,8 +47,32 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    _lockoutTimer?.cancel();
     _shakeController.dispose();
     super.dispose();
+  }
+
+  void _startLockoutTimer() {
+    setState(() {
+      _lockoutSecondsRemaining = 30;
+      _enteredPin = '';
+    });
+    _lockoutTimer?.cancel();
+    _lockoutTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        if (_lockoutSecondsRemaining > 1) {
+          _lockoutSecondsRemaining--;
+        } else {
+          _lockoutSecondsRemaining = 0;
+          _failedAttempts = 0;
+          timer.cancel();
+        }
+      });
+    });
   }
 
   Future<void> _checkAndTriggerBiometric() async {
@@ -55,15 +86,17 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _authenticateBiometric() async {
-    if (_isAuthenticating) return;
+    if (_isAuthenticating || _lockoutSecondsRemaining > 0) return;
+    final lockP = context.read<LockProvider>();
     try {
       final isAvailable = await _auth.canCheckBiometrics || await _auth.isDeviceSupported();
       if (!isAvailable) return;
 
+      lockP.setAuthenticating(true);
       setState(() => _isAuthenticating = true);
 
       final authenticated = await _auth.authenticate(
-        localizedReason: 'التحقق من بصمة الإصبع أو الوجه لفتح تطبيق مساعد المعلم',
+        localizedReason: 'التحقق من بصمة الإصبع أو الوجه لفتح تطبيق Tutorly',
         options: const AuthenticationOptions(
           stickyAuth: true,
           biometricOnly: false,
@@ -73,17 +106,23 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
       if (mounted) setState(() => _isAuthenticating = false);
 
       if (authenticated && mounted) {
-        context.read<LockProvider>().unlockBiometric();
+        lockP.unlockBiometric();
         _navigateToApp();
+      } else {
+        lockP.setAuthenticating(false);
       }
     } catch (_) {
-      if (mounted) setState(() => _isAuthenticating = false);
+      if (mounted) {
+        lockP.setAuthenticating(false);
+        setState(() => _isAuthenticating = false);
+      }
     }
   }
 
   void _onNumberTap(String number) {
-    final lockP = context.read<LockProvider>();
-    final maxLen = lockP.currentPin?.length ?? 4;
+    if (_lockoutSecondsRemaining > 0) return;
+
+    const maxLen = 4;
 
     if (_enteredPin.length < maxLen) {
       HapticFeedback.lightImpact();
@@ -99,6 +138,8 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   }
 
   void _onBackspace() {
+    if (_lockoutSecondsRemaining > 0) return;
+
     if (_enteredPin.isNotEmpty) {
       HapticFeedback.selectionClick();
       setState(() {
@@ -114,21 +155,34 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
 
     if (success) {
       HapticFeedback.mediumImpact();
+      _failedAttempts = 0;
       _navigateToApp();
     } else {
       HapticFeedback.heavyImpact();
       _shakeController.forward(from: 0.0);
+      _failedAttempts++;
+
       setState(() {
         _isError = true;
         _enteredPin = '';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('⚠️ رمز PIN غير صحيح، حاول مرة أخرى', style: GoogleFonts.tajawal(fontWeight: FontWeight.bold)),
-          backgroundColor: AppColors.red,
+
+      if (_failedAttempts >= 5) {
+        _startLockoutTimer();
+        AppToast.showError(
+          context,
+          'تم تجاوز عدد المحاولات المسموحة! يرجى الانتظار ${ArabicNumbers.convert(30)} ثانية.',
+          duration: const Duration(seconds: 4),
+          enableHaptics: false,
+        );
+      } else {
+        AppToast.showError(
+          context,
+          'رمز PIN غير صحيح (المحاولة ${ArabicNumbers.convert(_failedAttempts)} من ${ArabicNumbers.convert(5)})',
           duration: const Duration(seconds: 2),
-        ),
-      );
+          enableHaptics: false,
+        );
+      }
     }
   }
 
@@ -150,7 +204,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
     String? errorText;
 
     final question = lockP.securityQuestion ?? 'ما اسم أول مدرسة عملت بها؟';
-    final hasSecQ = lockP.securityAnswer != null && lockP.securityAnswer!.trim().isNotEmpty;
+    final hasSecQ = lockP.hasSecurityQuestion;
 
     showModalBottomSheet(
       context: context,
@@ -194,7 +248,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        'استعادة وإعادة تعيين رمز PIN 🔐',
+                        'استعادة وإعادة تعيين رمز PIN',
                         style: GoogleFonts.changa(fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                     ],
@@ -206,7 +260,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                   if (hasSecQ) ...[
                     Text(
                       'سؤال الأمان المُسجل:',
-                      style: GoogleFonts.tajawal(fontSize: 12.5, color: isDark ? AppColors.darkMuted : AppColors.muted),
+                      style: GoogleFonts.alexandria(fontSize: 12.5, color: isDark ? AppColors.darkMuted : AppColors.muted),
                     ),
                     const SizedBox(height: 4),
                     Container(
@@ -218,7 +272,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                       ),
                       child: Text(
                         question,
-                        style: GoogleFonts.changa(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppColors.primary),
+                        style: GoogleFonts.changa(fontSize: 13.5, fontWeight: FontWeight.bold, color: isDark ? Colors.white : AppColors.primary),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -236,7 +290,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                   ] else ...[
                     Text(
                       'تأكيد الهوية عبر رقم الهاتف المُسجل:',
-                      style: GoogleFonts.tajawal(fontSize: 12.5, color: isDark ? AppColors.darkMuted : AppColors.muted),
+                      style: GoogleFonts.alexandria(fontSize: 12.5, color: isDark ? AppColors.darkMuted : AppColors.muted),
                     ),
                     const SizedBox(height: 4),
                     TextField(
@@ -270,8 +324,8 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
+                      backgroundColor: isDark ? AppColors.darkPrimary : AppColors.primary,
+                      foregroundColor: isDark ? AppColors.darkOnPrimary : Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 13),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
@@ -289,7 +343,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                         return;
                       }
 
-                      if (newPin.length < 4) {
+                      if (newPin.length != 4) {
                         setModalState(() => errorText = 'يجب أن يتكون رمز PIN من ٤ أرقام');
                         return;
                       }
@@ -298,9 +352,9 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                       if (hasSecQ) {
                         verified = lockP.verifySecurityAnswer(answer);
                       } else {
-                        // Fallback phone check
+                        // Fallback check on registered teacher phone (بدون أي باب خلفي)
                         final phone = settings.teacherPhone.trim();
-                        verified = phone.isNotEmpty && (phone == answer || answer == '0000');
+                        verified = phone.isNotEmpty && (phone == answer);
                       }
 
                       if (verified) {
@@ -308,13 +362,11 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                         lockP.unlockDirectly();
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (!mounted) return;
-                        _navigateToApp();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('✅ تم تعيين رمز PIN الجديد وفتح التطبيق بنجاح', style: GoogleFonts.tajawal(fontWeight: FontWeight.bold)),
-                            backgroundColor: AppColors.green,
-                          ),
+                        AppToast.showSuccess(
+                          context,
+                          'تم تعيين رمز القفل الجديد وفتح التطبيق بنجاح',
                         );
+                        _navigateToApp();
                       } else {
                         setModalState(() => errorText = 'الإجابة غير صحيحة، حاول مجدداً');
                       }
@@ -333,7 +385,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final lockP = context.watch<LockProvider>();
-    final pinLength = lockP.currentPin?.length ?? 4;
+    const pinLength = 4;
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBg : const Color(0xFF0F2027),
@@ -377,10 +429,13 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
             ),
             const SizedBox(height: 6),
             Text(
-              'لحماية بيانات الطلاب والحصص وسجلاتك',
-              style: GoogleFonts.tajawal(
+              _lockoutSecondsRemaining > 0
+                  ? 'تم قفل الإدخال مؤقتاً (${ArabicNumbers.convert(_lockoutSecondsRemaining)} ثانية متبقية)'
+                  : 'لحماية بيانات الطلاب والحصص وسجلاتك',
+              style: GoogleFonts.alexandria(
                 fontSize: 13,
-                color: Colors.white.withValues(alpha: 0.75),
+                fontWeight: _lockoutSecondsRemaining > 0 ? FontWeight.bold : FontWeight.normal,
+                color: _lockoutSecondsRemaining > 0 ? AppColors.red : Colors.white.withValues(alpha: 0.75),
               ),
             ),
 
@@ -446,10 +501,10 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Text(
-                  'نسيت رمز PIN؟ استعادة عبر سؤال الأمان 🔐',
-                  style: GoogleFonts.tajawal(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.bold,
+                  'نسيت رمز PIN؟ استعادة عبر سؤال الأمان',
+                  style: GoogleFonts.alexandria(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                     color: Colors.white.withValues(alpha: 0.8),
                     decoration: TextDecoration.underline,
                     decorationColor: Colors.white.withValues(alpha: 0.5),
@@ -458,7 +513,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
               ),
             ),
 
-            const Spacer(),
+            const SizedBox(height: 16),
           ],
         ),
       ),
@@ -467,48 +522,33 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
 
   Widget _buildKeypad(LockProvider lockP) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 40),
+      padding: const EdgeInsets.symmetric(horizontal: 36),
       child: Column(
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: ['1', '2', '3'].map(_buildKeypadButton).toList(),
+            children: ['1', '2', '3'].map((n) => _buildKeypadButton(n)).toList(),
           ),
           const SizedBox(height: 14),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: ['4', '5', '6'].map(_buildKeypadButton).toList(),
+            children: ['4', '5', '6'].map((n) => _buildKeypadButton(n)).toList(),
           ),
           const SizedBox(height: 14),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: ['7', '8', '9'].map(_buildKeypadButton).toList(),
+            children: ['7', '8', '9'].map((n) => _buildKeypadButton(n)).toList(),
           ),
           const SizedBox(height: 14),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Left / Biometric Button
-              if (lockP.useBiometric)
-                _buildActionButton(
-                  icon: Icons.fingerprint_rounded,
-                  onTap: _authenticateBiometric,
-                  color: AppColors.primary,
-                  tooltip: 'فتح بالبصمة',
-                )
-              else
-                const SizedBox(width: 72, height: 72),
-
-              // 0 Button
+              // Biometric or empty
+              lockP.useBiometric
+                  ? _buildBiometricButton()
+                  : const SizedBox(width: 72, height: 72),
               _buildKeypadButton('0'),
-
-              // Backspace Button
-              _buildActionButton(
-                icon: Icons.backspace_outlined,
-                onTap: _onBackspace,
-                color: Colors.white.withValues(alpha: 0.8),
-                tooltip: 'حذف',
-              ),
+              _buildBackspaceButton(),
             ],
           ),
         ],
@@ -517,24 +557,29 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   }
 
   Widget _buildKeypadButton(String number) {
-    return InkWell(
-      onTap: () => _onNumberTap(number),
-      borderRadius: BorderRadius.circular(36),
+    final isLockedOut = _lockoutSecondsRemaining > 0;
+
+    return AppScaleButton(
+      enableHaptics: false,
+      onTap: isLockedOut ? () {} : () => _onNumberTap(number),
       child: Container(
         width: 72,
         height: 72,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: Colors.white.withValues(alpha: 0.08),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 1),
+          color: isLockedOut ? Colors.white.withValues(alpha: 0.04) : Colors.white.withValues(alpha: 0.1),
+          border: Border.all(
+            color: isLockedOut ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.18),
+            width: 1.5,
+          ),
         ),
         child: Center(
           child: Text(
             ArabicNumbers.convert(number),
             style: GoogleFonts.changa(
-              fontSize: 24,
+              fontSize: 26,
               fontWeight: FontWeight.bold,
-              color: Colors.white,
+              color: isLockedOut ? Colors.white.withValues(alpha: 0.3) : Colors.white,
             ),
           ),
         ),
@@ -542,27 +587,52 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
     );
   }
 
-  Widget _buildActionButton({
-    required IconData icon,
-    required VoidCallback onTap,
-    required Color color,
-    required String tooltip,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(36),
-        child: Container(
-          width: 72,
-          height: 72,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Colors.white.withValues(alpha: 0.05),
+  Widget _buildBiometricButton() {
+    final isLockedOut = _lockoutSecondsRemaining > 0;
+
+    return AppScaleButton(
+      onTap: isLockedOut ? () {} : _authenticateBiometric,
+      child: Container(
+        width: 72,
+        height: 72,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: isLockedOut
+              ? Colors.white.withValues(alpha: 0.03)
+              : AppColors.primary.withValues(alpha: 0.2),
+          border: Border.all(
+            color: isLockedOut
+                ? Colors.white.withValues(alpha: 0.05)
+                : AppColors.primary.withValues(alpha: 0.4),
+            width: 1.5,
           ),
-          child: Center(
-            child: Icon(icon, size: 28, color: color),
-          ),
+        ),
+        child: Icon(
+          Icons.fingerprint_rounded,
+          size: 34,
+          color: isLockedOut ? Colors.white.withValues(alpha: 0.3) : Colors.white,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBackspaceButton() {
+    final isLockedOut = _lockoutSecondsRemaining > 0;
+
+    return AppScaleButton(
+      enableHaptics: false,
+      onTap: isLockedOut ? () {} : _onBackspace,
+      child: Container(
+        width: 72,
+        height: 72,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.transparent,
+        ),
+        child: Icon(
+          Icons.backspace_outlined,
+          size: 26,
+          color: isLockedOut ? Colors.white.withValues(alpha: 0.3) : Colors.white.withValues(alpha: 0.9),
         ),
       ),
     );

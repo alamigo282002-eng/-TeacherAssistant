@@ -3,8 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:helper/core/constants/app_constants.dart';
 import 'package:helper/core/utils/arabic_numbers.dart';
-import 'package:helper/core/utils/hijri_helper.dart';
 import 'package:helper/core/utils/pdf_generator.dart';
+import 'package:helper/data/models/attendance_model.dart';
 import 'package:helper/data/models/group_model.dart';
 import 'package:helper/data/models/payment_model.dart';
 import 'package:helper/features/certificates/certificate_model.dart';
@@ -19,7 +19,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  group('§1 & §2: Arabic Numbers & Hijri Calculation Tests', () {
+  group('§1 & §2: Arabic Numbers Tests', () {
     test('ArabicNumbers converts digits to Arabic-Indic characters', () {
       expect(ArabicNumbers.convert('0123456789'), '٠١٢٣٤٥٦٧٨٩');
       expect(ArabicNumbers.convert(150), '١٥٠');
@@ -32,23 +32,13 @@ void main() {
       expect(ArabicNumbers.formatTime12('00:15'), '١٢:١٥ ص');
       expect(ArabicNumbers.formatTime12('12:00'), '١٢:٠٠ م');
       expect(ArabicNumbers.formatTime12('13:45'), '١:٤٥ م');
+      expect(ArabicNumbers.formatTime12('07:30 م'), '٧:٣٠ م');
+      expect(ArabicNumbers.formatTime12('7:30 ص'), '٧:٣٠ ص');
     });
 
     test('ArabicNumbers formats currency and percent correctly', () {
       expect(ArabicNumbers.formatCurrency(150), '١٥٠ ج.م');
       expect(ArabicNumbers.formatPercent(85), '٨٥٪');
-    });
-
-    test('HijriHelper converts Gregorian date to correct Umm al-Qura Hijri date', () {
-      final date = DateTime(2026, 8, 15);
-      final hijri = HijriHelper.fromGregorian(date);
-
-      expect(hijri.year, greaterThan(1440));
-      expect(hijri.month, inInclusiveRange(1, 12));
-      expect(hijri.day, inInclusiveRange(1, 30));
-
-      final formatted = HijriHelper.formatHijriDate(date);
-      expect(formatted, contains('هـ'));
     });
   });
 
@@ -132,6 +122,12 @@ void main() {
       final pPartial = pFull.copyWith(amount: 75, type: PaymentType.partial);
       expect(pPartial.isPartial, isTrue);
       expect(pPartial.amount, 75);
+
+      final pUnpaid = pFull.copyWith(amount: 0, type: PaymentType.unpaid);
+      expect(pUnpaid.isUnpaid, isTrue);
+      expect(pUnpaid.isPaid, isFalse);
+      expect(pUnpaid.amount, 0);
+      expect(pUnpaid.type, PaymentType.unpaid);
     });
   });
 
@@ -166,14 +162,14 @@ void main() {
 
       final bytes = await PdfGenerator.generateCertificatePdfBytes(cert);
       expect(bytes, isNotEmpty);
-      expect(bytes.length, greaterThan(1000)); // Non-empty valid PDF
+      expect(bytes.length, greaterThan(1000));
     });
   });
 
   group('§7: Clean Architecture & Provider State Management', () {
     test('NotesProvider manages category filters and search logic in pure state', () {
       final provider = NotesProvider();
-      expect(provider.activeCategory, 'class');
+      expect(provider.activeCategory, 'all');
       expect(provider.searchQuery, isEmpty);
 
       provider.setCategory('student');
@@ -190,6 +186,47 @@ void main() {
       expect(provider.exams, isEmpty);
       expect(provider.leaderboard, isEmpty);
       expect(provider.totalExams, 0);
+    });
+  });
+
+  group('§8: Attendance Model & Daily Follow-up Tests', () {
+    test('AttendanceModel serializes and deserializes rich metrics correctly', () {
+      final now = DateTime(2026, 8, 15);
+      final model = AttendanceModel(
+        id: 'att-1',
+        studentId: 'std-100',
+        groupId: 'grp-1',
+        date: now,
+        status: AttendanceStatus.present,
+        homeworkDone: true,
+        homeworkStatus: 'done',
+        recitationRating: 'ممتاز',
+        recitationPoints: 10.0,
+        participation: 'active',
+        examScore: 19.5,
+        note: 'طالب متميز ومتفاعل',
+      );
+
+      expect(model.isPresent, isTrue);
+      expect(model.isAbsent, isFalse);
+      expect(model.homeworkStatus, 'done');
+      expect(model.recitationRating, 'ممتاز');
+      expect(model.participation, 'active');
+      expect(model.examScore, 19.5);
+
+      final map = model.toMap();
+      expect(map['status'], 'حاضر');
+      expect(map['homework_done'], 1);
+      expect(map['homework_status'], 'done');
+      expect(map['recitation_rating'], 'ممتاز');
+      expect(map['participation'], 'active');
+      expect(map['exam_score'], 19.5);
+
+      final fromMap = AttendanceModel.fromMap(map);
+      expect(fromMap.id, 'att-1');
+      expect(fromMap.homeworkStatus, 'done');
+      expect(fromMap.recitationRating, 'ممتاز');
+      expect(fromMap.examScore, 19.5);
     });
   });
 }

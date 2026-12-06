@@ -41,13 +41,19 @@ class ExamRepository {
   }
 
   Future<void> delete(String examId) async {
-    await _db.delete(AppConstants.tableExams, examId);
     final db = await _db.database;
-    await db.delete(
-      AppConstants.tableExamResults,
-      where: 'exam_id = ?',
-      whereArgs: [examId],
-    );
+    await db.transaction((txn) async {
+      await txn.delete(
+        AppConstants.tableExamResults,
+        where: 'exam_id = ?',
+        whereArgs: [examId],
+      );
+      await txn.delete(
+        AppConstants.tableExams,
+        where: 'id = ?',
+        whereArgs: [examId],
+      );
+    });
   }
 
   // Exam Results

@@ -4,8 +4,10 @@ import '../database/database_helper.dart';
 import '../models/activity_log_model.dart';
 
 class ActivityLogRepository {
-  final DatabaseHelper _db = DatabaseHelper();
+  final DatabaseHelper _db;
   final Uuid _uuid = const Uuid();
+
+  ActivityLogRepository({DatabaseHelper? db}) : _db = db ?? DatabaseHelper();
 
   Future<void> log({
     required String actionType,
@@ -14,8 +16,24 @@ class ActivityLogRepository {
     String? entityId,
     String? entityType,
     String? extraData,
+    bool replaceExisting = false,
   }) async {
     try {
+      final db = await _db.database;
+
+      // Prevent duplicate logs:
+      // When replaceExisting is true, or specifically for 'exam_marks' action,
+      // remove any previous logs for the same entity to prevent clutter and duplication.
+      if ((replaceExisting || actionType == 'exam_marks') &&
+          entityId != null &&
+          entityId.isNotEmpty) {
+        await db.delete(
+          AppConstants.tableActivityLogs,
+          where: 'action_type = ? AND entity_id = ?',
+          whereArgs: [actionType, entityId],
+        );
+      }
+
       final log = ActivityLogModel(
         id: _uuid.v4(),
         actionType: actionType,
@@ -26,10 +44,30 @@ class ActivityLogRepository {
         extraData: extraData,
         createdAt: DateTime.now(),
       );
-      await _db.insert(AppConstants.tableActivityLogs, log.toMap());
+      await db.insert(AppConstants.tableActivityLogs, log.toMap());
     } catch (_) {
       // Fail silently to never break core app flows
     }
+  }
+
+  /// Removes historical duplicate records for exam_marks so previous duplicate saves are cleaned up.
+  Future<void> _cleanupHistoricalDuplicateExamLogs() async {
+    try {
+      final db = await _db.database;
+      await db.rawDelete('''
+        DELETE FROM ${AppConstants.tableActivityLogs}
+        WHERE action_type = 'exam_marks'
+          AND entity_id IS NOT NULL
+          AND id NOT IN (
+            SELECT id FROM (
+              SELECT id, MAX(created_at)
+              FROM ${AppConstants.tableActivityLogs}
+              WHERE action_type = 'exam_marks' AND entity_id IS NOT NULL
+              GROUP BY entity_id
+            )
+          )
+      ''');
+    } catch (_) {}
   }
 
   Future<List<ActivityLogModel>> getLogs({
@@ -39,6 +77,7 @@ class ActivityLogRepository {
     int offset = 0,
   }) async {
     try {
+      await _cleanupHistoricalDuplicateExamLogs();
       String? where;
       List<dynamic>? whereArgs;
 

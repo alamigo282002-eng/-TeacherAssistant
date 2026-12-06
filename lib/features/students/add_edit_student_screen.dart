@@ -9,10 +9,12 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/confirmation_dialog.dart';
 import '../../data/models/group_model.dart';
 import '../../data/models/student_model.dart';
-import '../../data/repositories/student_repository.dart';
 import '../groups/groups_provider.dart';
+import '../settings/settings_provider.dart';
 import 'import_contacts_sheet.dart';
 import 'students_provider.dart';
 
@@ -47,16 +49,13 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
   String _discountType = 'none'; // 'none' | 'fixed' | 'percent' | 'exempt' | 'sibling'
   String? _selectedSiblingId;
   String? _selectedSiblingName;
-  bool _isAdvancedExpanded = false;
   bool _saving = false;
-  List<StudentModel> _otherStudents = [];
 
   bool get isEditing => widget.student != null;
 
   @override
   void initState() {
     super.initState();
-    _loadOtherStudents();
     if (isEditing) {
       final s = widget.student!;
       _nameCtrl.text = s.name;
@@ -72,26 +71,9 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
       _selectedSiblingId = s.siblingId;
       _selectedSiblingName = s.siblingName;
       _specialNoteCtrl.text = s.specialNote;
-      // Auto-expand if student has advanced data
-      if (s.hasDiscount || s.specialNote.isNotEmpty || s.siblingId != null) {
-        _isAdvancedExpanded = true;
-      }
     } else {
       _selectedGroupId = widget.preselectedGroupId;
     }
-  }
-
-  Future<void> _loadOtherStudents() async {
-    try {
-      final all = await StudentRepository().getAll();
-      if (mounted) {
-        setState(() {
-          _otherStudents = isEditing
-              ? all.where((s) => s.id != widget.student!.id).toList()
-              : all;
-        });
-      }
-    } catch (_) {}
   }
 
   @override
@@ -103,6 +85,36 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
     _discountReasonCtrl.dispose();
     _specialNoteCtrl.dispose();
     super.dispose();
+  }
+
+  bool _isFormDirty() {
+    if (isEditing) {
+      final s = widget.student!;
+      return _nameCtrl.text.trim() != s.name ||
+          _phoneCtrl.text.trim() != s.phone ||
+          _parentPhoneCtrl.text.trim() != s.parentPhone ||
+          _level != s.level ||
+          _selectedGroupId != s.groupId ||
+          _discountType != s.discountType ||
+          _discountReasonCtrl.text.trim() != s.discountReason ||
+          _specialNoteCtrl.text.trim() != s.specialNote;
+    }
+    return _nameCtrl.text.trim().isNotEmpty ||
+        _phoneCtrl.text.trim().isNotEmpty ||
+        _parentPhoneCtrl.text.trim().isNotEmpty ||
+        _specialNoteCtrl.text.trim().isNotEmpty;
+  }
+
+  Future<bool> _handlePopScope() async {
+    if (!_isFormDirty() || _saving) return true;
+    final confirmed = await ConfirmationDialog.show(
+      context,
+      title: 'تراجع عن التعديلات؟',
+      message: 'لديك بيانات غير محفوظة، هل أنت متأكد من الخروج دون حفظ؟',
+      confirmLabel: 'تراجع وخروج',
+      danger: true,
+    );
+    return confirmed ?? false;
   }
 
   @override
@@ -126,352 +138,447 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
       calculatedDue = (groupPrice * (1.0 - (discountAmount / 100.0))).clamp(0.0, double.infinity);
     }
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(
-          isEditing ? 'تعديل بيانات الطالب' : 'إضافة طالب جديد',
-          style: GoogleFonts.changa(fontSize: 18, fontWeight: FontWeight.bold),
+    final studentFormStyle = context.watch<SettingsProvider>().studentFormStyle;
+
+    return PopScope(
+      canPop: !_isFormDirty() || _saving,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final shouldPop = await _handlePopScope();
+        if (shouldPop && context.mounted) {
+          Navigator.pop(context);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        appBar: AppBar(
+          title: Text(
+            isEditing ? 'تعديل بيانات الطالب' : 'إضافة طالب جديد',
+            style: GoogleFonts.changa(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+        ),
+        body: Form(
+          key: _formKey,
+          child: studentFormStyle == 'compact'
+              ? _buildCompactStudentForm(isDark, availableGroups, calculatedDue)
+              : _buildClassicStudentForm(isDark, availableGroups, calculatedDue),
         ),
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(20),
+    );
+  }
+
+  Widget _buildCompactStudentForm(bool isDark, List<GroupModel> availableGroups, double calculatedDue) {
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      children: [
+        // 1. بطاقة البيانات الأساسية والاتصال
+        _cardContainer(
+          isDark: isDark,
+          title: 'بيانات الطالب والاتصال',
           children: [
-            // Basic Info Card
             _field(_nameCtrl, 'اسم الطالب *', Icons.person_outline_rounded,
                 validator: (v) => AppValidators.required(v, 'اسم الطالب')),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
 
-            _field(_phoneCtrl, 'رقم هاتف الطالب', Icons.phone_android_rounded,
-                keyboardType: TextInputType.phone,
-                validator: (v) => AppValidators.phone(v),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.contacts_outlined),
-                  tooltip: 'استيراد من جهات الاتصال',
-                  onPressed: () async {
-                    final contact = await ImportContactsSheet.show(context);
-                    if (contact != null) {
-                      setState(() {
-                        if (_nameCtrl.text.isEmpty) {
-                          _nameCtrl.text = contact['name'] ?? '';
-                        }
-                        _phoneCtrl.text = contact['phone'] ?? '';
-                      });
-                    }
-                  },
-                )),
-            const SizedBox(height: 14),
+            // هاتف الطالب (حقل بعرض مريح)
+            _field(
+              _phoneCtrl,
+              'رقم هاتف الطالب',
+              Icons.phone_android_rounded,
+              keyboardType: TextInputType.phone,
+              validator: (v) => AppValidators.phone(v),
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.contacts_outlined, size: 20),
+                tooltip: 'استيراد من جهات الاتصال',
+                onPressed: () async {
+                  final contact = await ImportContactsSheet.show(context);
+                  if (contact != null) {
+                    setState(() {
+                      if (_nameCtrl.text.isEmpty && (contact['name']?.isNotEmpty == true)) {
+                        _nameCtrl.text = contact['name']!;
+                      }
+                      if (contact['phone']?.isNotEmpty == true) {
+                        _phoneCtrl.text = contact['phone']!;
+                      }
+                    });
+                  }
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
 
-            _field(_parentPhoneCtrl, 'رقم هاتف ولي الأمر', Icons.phone_in_talk_rounded,
-                keyboardType: TextInputType.phone,
-                validator: (v) => AppValidators.phone(v),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.contacts_outlined),
-                  tooltip: 'استيراد من جهات الاتصال',
-                  onPressed: () async {
-                    final contact = await ImportContactsSheet.show(context);
-                    if (contact != null) {
-                      setState(() {
-                        _parentPhoneCtrl.text = contact['phone'] ?? '';
-                      });
-                    }
-                  },
-                )),
-            const SizedBox(height: 20),
+            // هاتف ولي الأمر (حقل بعرض مريح)
+            _field(
+              _parentPhoneCtrl,
+              'رقم هاتف ولي الأمر',
+              Icons.family_restroom_rounded,
+              keyboardType: TextInputType.phone,
+              validator: (v) => AppValidators.phone(v),
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.contacts_outlined, size: 20),
+                tooltip: 'استيراد من جهات الاتصال',
+                onPressed: () async {
+                  final contact = await ImportContactsSheet.show(context);
+                  if (contact != null && contact['phone']?.isNotEmpty == true) {
+                    setState(() => _parentPhoneCtrl.text = contact['phone']!);
+                  }
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
 
-            // Group Picker with Subject
-            _sectionLabel('المجموعة التابع لها *'),
+            // المجموعة
             DropdownButtonFormField<String>(
               initialValue: _selectedGroupId,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.groups_rounded, color: AppColors.primary),
+              decoration: InputDecoration(
+                labelText: 'المجموعة التابع لها *',
+                prefixIcon: Icon(Icons.groups_rounded, color: Theme.of(context).primaryColor),
               ),
               items: availableGroups
                   .map((g) => DropdownMenuItem(
                         value: g.id,
                         child: Text(
-                          g.subject != null ? '${g.name} (📖 ${g.subject!})' : g.name,
-                          style: GoogleFonts.tajawal(fontSize: 14, fontWeight: FontWeight.w600),
+                          g.subject != null ? '${g.name} (${g.subject!})' : g.name,
+                          style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                       ))
                   .toList(),
               onChanged: (v) => setState(() => _selectedGroupId = v),
               validator: (v) => v == null ? 'يرجى اختيار مجموعة' : null,
             ),
+          ],
+        ),
 
-            const SizedBox(height: 20),
+        const SizedBox(height: 12),
 
-            // Level Slider
-            _sectionLabel('المستوى التقديري'),
+        // 2. بطاقة المستوى والتقييم
+        _cardContainer(
+          isDark: isDark,
+          title: 'التقييم والمستوى',
+          children: [
             Row(
               children: [
-                Text('مبتدئ', style: GoogleFonts.tajawal(fontSize: 12, color: AppColors.error)),
+                Text('مبتدئ', style: GoogleFonts.alexandria(fontSize: 11, color: AppColors.error)),
                 Expanded(
                   child: Slider(
                     value: _level.toDouble(),
                     min: 1,
                     max: 10,
                     divisions: 9,
-                    activeColor: _levelColor(_level),
+                    activeColor: _levelColor(_level, isDark),
                     label: _levelLabel(_level),
                     onChanged: (v) => setState(() => _level = v.round()),
                   ),
                 ),
-                Text('ممتاز', style: GoogleFonts.tajawal(fontSize: 12, color: AppColors.green)),
+                Text('ممتاز', style: GoogleFonts.alexandria(fontSize: 11, color: isDark ? AppColors.darkPrimary : AppColors.green)),
               ],
             ),
             Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                 decoration: BoxDecoration(
-                  color: _levelColor(_level).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
+                  color: _levelColor(_level, isDark).withValues(alpha: isDark ? 0.22 : 0.12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   '${_levelLabel(_level)} (${ArabicNumbers.convert(_level)}/١٠)',
                   style: GoogleFonts.changa(
-                    color: _levelColor(_level),
+                    color: _levelColor(_level, isDark),
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    fontSize: 12,
                   ),
                 ),
               ),
             ),
-
-            const SizedBox(height: 24),
-
-            // -------------------------------------------------------------
-            // ADVANCED SETTINGS SECTION (الإعدادات المتقدمة للطالب)
-            // -------------------------------------------------------------
-            Container(
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardColor,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: _isAdvancedExpanded ? AppColors.primary.withValues(alpha: 0.3) : (isDark ? AppColors.darkBorder : AppColors.border),
-                  width: 1.5,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  // Expand / Collapse Header
-                  InkWell(
-                    onTap: () => setState(() => _isAdvancedExpanded = !_isAdvancedExpanded),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: AppColors.chipTeal,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.tune_rounded, color: AppColors.primary, size: 20),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'الإعدادات المتقدمة للطالب',
-                                  style: GoogleFonts.changa(fontSize: 15, fontWeight: FontWeight.bold),
-                                ),
-                                Text(
-                                  'خصومات الأخوة، ملاحظة خاصة تحت الاسم، طريقة الدفع',
-                                  style: GoogleFonts.tajawal(fontSize: 11, color: AppColors.muted),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            _isAdvancedExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                            color: AppColors.primary,
-                            size: 26,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  if (_isAdvancedExpanded) ...[
-                    const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // 1. Special Note (ملاحظة خاصة تظهر في الكارت الخارجي)
-                          _field(
-                            _specialNoteCtrl,
-                            'ملاحظة خاصة (تظهر تحت اسم الطالب)',
-                            Icons.edit_note_rounded,
-                            hint: 'مثال: ممتاز في النحو / يحتاج تذكير بالواجب / دفع مقدم...',
-                          ),
-                          const SizedBox(height: 16),
-
-                          // 3. Discount & Exemption Section with Sibling Discount
-                          _sectionLabel('الخصومات والإعفاءات المالية'),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              _buildDiscountTypeChip('بدون خصم', 'none'),
-                              _buildDiscountTypeChip('خصم الأخوة 👨‍👩‍👧', 'sibling'),
-                              _buildDiscountTypeChip('خصم مبلغ ثابت', 'fixed'),
-                              _buildDiscountTypeChip('خصم نسبة %', 'percent'),
-                              _buildDiscountTypeChip('إعفاء كامل', 'exempt'),
-                            ],
-                          ),
-
-                          // Sibling Selector dropdown when 'sibling' is chosen
-                          if (_discountType == 'sibling') ...[
-                            const SizedBox(height: 14),
-                            if (_otherStudents.isEmpty)
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: AppColors.orangeSoft,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  'لا يوجد طلاب آخرون مسجلون لاختيار الأخ/القريب منهم',
-                                  style: GoogleFonts.tajawal(fontSize: 12, color: const Color(0xFF856404), fontWeight: FontWeight.bold),
-                                ),
-                              )
-                            else
-                              DropdownButtonFormField<String>(
-                                initialValue: _selectedSiblingId,
-                                decoration: const InputDecoration(
-                                  labelText: 'اختر الأخ أو القريب من الطلاب *',
-                                  prefixIcon: Icon(Icons.family_restroom_rounded, color: AppColors.primary),
-                                ),
-                                items: _otherStudents
-                                    .map((s) => DropdownMenuItem(
-                                          value: s.id,
-                                          child: Text(
-                                            s.name,
-                                            style: GoogleFonts.tajawal(fontSize: 14, fontWeight: FontWeight.w600),
-                                          ),
-                                        ))
-                                    .toList(),
-                                onChanged: (v) {
-                                  setState(() {
-                                    _selectedSiblingId = v;
-                                    final sib = _otherStudents.where((s) => s.id == v).firstOrNull;
-                                    _selectedSiblingName = sib?.name;
-                                    if (_discountReasonCtrl.text.isEmpty) {
-                                      _discountReasonCtrl.text = 'خصم أخوة مع الطالب (${sib?.name ?? ""})';
-                                    }
-                                  });
-                                },
-                              ),
-                            const SizedBox(height: 12),
-                            _field(
-                              _discountAmountCtrl,
-                              'قيمة خصم الأخوة (جنيه)',
-                              Icons.discount_rounded,
-                              keyboardType: TextInputType.number,
-                              hint: 'أدخل المبلغ المخصوم للأخوة',
-                              onChanged: (_) => setState(() {}),
-                            ),
-                          ],
-
-                          if (_discountType == 'fixed' || _discountType == 'percent') ...[
-                            const SizedBox(height: 14),
-                            _field(
-                              _discountAmountCtrl,
-                              _discountType == 'fixed' ? 'قيمة الخصم (جنيه)' : 'نسبة الخصم (%)',
-                              Icons.discount_outlined,
-                              keyboardType: TextInputType.number,
-                              onChanged: (_) => setState(() {}),
-                            ),
-                          ],
-
-                          if (_discountType != 'none') ...[
-                            const SizedBox(height: 14),
-                            _field(
-                              _discountReasonCtrl,
-                              'سبب أو تفاصيل الخصم (اختياري)',
-                              Icons.note_alt_outlined,
-                              hint: 'مثال: خصم أخوة / حالة خاصة / متفوق / أبناء معلمين...',
-                            ),
-                            const SizedBox(height: 12),
-
-                            // Real-time Preview Badge
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: _discountType == 'exempt' ? AppColors.greenSoft : AppColors.chipTeal,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    _discountType == 'exempt' ? Icons.check_circle_rounded : Icons.calculate_outlined,
-                                    color: _discountType == 'exempt' ? AppColors.green : AppColors.primary,
-                                    size: 20,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      _discountType == 'exempt'
-                                          ? '🎉 الطالب معفى تماماً من الدفع الشهري'
-                                          : 'المطلوب بعد الخصم: ${ArabicNumbers.convert(calculatedDue.toStringAsFixed(1))} جنيه (من أصل ${ArabicNumbers.convert(groupPrice.round())} ج)',
-                                      style: GoogleFonts.tajawal(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: _discountType == 'exempt' ? AppColors.green : AppColors.primary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 32),
-
-            Row(
-              children: [
-                Expanded(
-                  child: AppButton(
-                    label: 'إلغاء',
-                    outlined: true,
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: AppButton(
-                    label: isEditing ? 'حفظ التعديلات' : 'إضافة الطالب',
-                    loading: _saving,
-                    onPressed: _save,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
           ],
         ),
+
+        const SizedBox(height: 12),
+
+        // 3. بطاقة الخصومات والإعفاء
+        _cardContainer(
+          isDark: isDark,
+          title: 'الخصومات والمصروفات',
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _buildDiscountTypeChip('بدون خصم', 'none'),
+                _buildDiscountTypeChip('خصم أشقاء', 'sibling'),
+                _buildDiscountTypeChip('مبلغ ثابت', 'fixed'),
+                _buildDiscountTypeChip('نسبة %', 'percent'),
+                _buildDiscountTypeChip('إعفاء كامل', 'exempt'),
+              ],
+            ),
+            if (_discountType != 'none' && _discountType != 'exempt') ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _field(
+                      _discountAmountCtrl,
+                      _discountType == 'percent' ? 'نسبة الخصم (%)' : 'مبلغ الخصم (جنيه)',
+                      Icons.money_off_rounded,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _field(
+                      _discountReasonCtrl,
+                      'سبب الخصم (اختياري)',
+                      Icons.comment_outlined,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (_discountType != 'none') ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkNavActiveBg : AppColors.chipTeal,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'المطلوب سداده بعد الخصم: ${calculatedDue.toInt()} جنيه',
+                  style: GoogleFonts.alexandria(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.darkNavActiveIcon : AppColors.primary,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+
+        const SizedBox(height: 12),
+
+        // ملاحظات خاصة
+        _field(
+          _specialNoteCtrl,
+          'ملاحظات خاصة عن الطالب (اختياري)',
+          Icons.sticky_note_2_outlined,
+          hint: 'مثال: يفضل الجلوس في الأمام...',
+          maxLines: 2,
+        ),
+
+        const SizedBox(height: 24),
+
+        // Action Buttons
+        Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'إلغاء',
+                outlined: true,
+                onPressed: () => Navigator.pop(context),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: AppButton(
+                label: isEditing ? 'حفظ التعديلات' : 'إضافة الطالب',
+                loading: _saving,
+                onPressed: _save,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 32),
+      ],
+    );
+  }
+
+  Widget _buildClassicStudentForm(bool isDark, List<GroupModel> availableGroups, double calculatedDue) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        // Basic Info Card
+        _field(_nameCtrl, 'اسم الطالب *', Icons.person_outline_rounded,
+            validator: (v) => AppValidators.required(v, 'اسم الطالب')),
+        const SizedBox(height: 14),
+
+        _field(_phoneCtrl, 'رقم هاتف الطالب', Icons.phone_android_rounded,
+            keyboardType: TextInputType.phone,
+            validator: (v) => AppValidators.phone(v),
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.contacts_outlined),
+              tooltip: 'استيراد من جهات الاتصال',
+              onPressed: () async {
+                final contact = await ImportContactsSheet.show(context);
+                if (contact != null) {
+                  setState(() {
+                    if (_nameCtrl.text.isEmpty && (contact['name']?.isNotEmpty == true)) {
+                      _nameCtrl.text = contact['name']!;
+                      _nameCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _nameCtrl.text.length));
+                    }
+                    if (contact['phone']?.isNotEmpty == true) {
+                      _phoneCtrl.text = contact['phone']!;
+                      _phoneCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _phoneCtrl.text.length));
+                    }
+                  });
+                }
+              },
+            )),
+        const SizedBox(height: 14),
+
+        _field(_parentPhoneCtrl, 'رقم هاتف ولي الأمر', Icons.phone_in_talk_rounded,
+            keyboardType: TextInputType.phone,
+            validator: (v) => AppValidators.phone(v),
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.contacts_outlined),
+              tooltip: 'استيراد من جهات الاتصال',
+              onPressed: () async {
+                final contact = await ImportContactsSheet.show(context);
+                if (contact != null) {
+                  setState(() {
+                    if (contact['phone']?.isNotEmpty == true) {
+                      _parentPhoneCtrl.text = contact['phone']!;
+                      _parentPhoneCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _parentPhoneCtrl.text.length));
+                    }
+                  });
+                }
+              },
+            )),
+        const SizedBox(height: 20),
+
+        // Group Picker with Subject
+        _sectionLabel('المجموعة التابع لها *'),
+        DropdownButtonFormField<String>(
+          initialValue: _selectedGroupId,
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.groups_rounded, color: AppColors.primary),
+          ),
+          items: availableGroups
+              .map((g) => DropdownMenuItem(
+                    value: g.id,
+                    child: Text(
+                      g.subject != null ? '${g.name} (${g.subject!})' : g.name,
+                      style: GoogleFonts.alexandria(fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+                  ))
+              .toList(),
+          onChanged: (v) => setState(() => _selectedGroupId = v),
+          validator: (v) => v == null ? 'يرجى اختيار مجموعة' : null,
+        ),
+
+        const SizedBox(height: 20),
+
+        // Level Slider
+        _sectionLabel('المستوى التقديري'),
+        Row(
+          children: [
+            Text('مبتدئ', style: GoogleFonts.alexandria(fontSize: 12, color: AppColors.error)),
+            Expanded(
+              child: Slider(
+                value: _level.toDouble(),
+                min: 1,
+                max: 10,
+                divisions: 9,
+                activeColor: _levelColor(_level, isDark),
+                label: _levelLabel(_level),
+                onChanged: (v) => setState(() => _level = v.round()),
+              ),
+            ),
+            Text('ممتاز', style: GoogleFonts.alexandria(fontSize: 12, color: isDark ? AppColors.darkPrimary : AppColors.green)),
+          ],
+        ),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            decoration: BoxDecoration(
+              color: _levelColor(_level, isDark).withValues(alpha: isDark ? 0.22 : 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '${_levelLabel(_level)} (${ArabicNumbers.convert(_level)}/١٠)',
+              style: GoogleFonts.changa(
+                color: _levelColor(_level, isDark),
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 24),
+
+        // ملاحظات خاصة
+        _field(
+          _specialNoteCtrl,
+          'ملاحظات خاصة عن الطالب (اختياري)',
+          Icons.sticky_note_2_outlined,
+          hint: 'مثال: يفضل الجلوس في الأمام...',
+          maxLines: 2,
+        ),
+
+        const SizedBox(height: 32),
+
+        Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'إلغاء',
+                outlined: true,
+                onPressed: () => Navigator.pop(context),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: AppButton(
+                label: isEditing ? 'حفظ التعديلات' : 'إضافة الطالب',
+                loading: _saving,
+                onPressed: _save,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 32),
+      ],
+    );
+  }
+
+  Widget _cardContainer({
+    required bool isDark,
+    required String title,
+    required List<Widget> children,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.border,
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: GoogleFonts.changa(
+              fontSize: 13.5,
+              fontWeight: FontWeight.bold,
+              color: isDark ? AppColors.darkText : Theme.of(context).primaryColor,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ...children,
+        ],
       ),
     );
   }
@@ -485,9 +592,9 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
     return ChoiceChip(
       label: Text(label),
       selected: selected,
-      selectedColor: AppColors.primary,
+      selectedColor: Theme.of(context).primaryColor,
       backgroundColor: isDark ? AppColors.darkSurface : AppColors.chipTeal,
-      labelStyle: GoogleFonts.tajawal(
+      labelStyle: GoogleFonts.alexandria(
         fontSize: 12,
         fontWeight: FontWeight.bold,
         color: selected ? Colors.white : (isDark ? AppColors.darkText : AppColors.chipTealText),
@@ -514,6 +621,7 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
     String label,
     IconData icon, {
     String? hint,
+    int? maxLines,
     TextInputType keyboardType = TextInputType.text,
     String? Function(String?)? validator,
     void Function(String)? onChanged,
@@ -521,16 +629,17 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
   }) {
     return TextFormField(
       controller: controller,
+      maxLines: maxLines ?? 1,
       keyboardType: keyboardType,
       inputFormatters: keyboardType == TextInputType.number || keyboardType == TextInputType.phone
           ? [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))]
           : null,
       textDirection: TextDirection.rtl,
-      style: GoogleFonts.tajawal(fontSize: 14, fontWeight: FontWeight.w600),
+      style: GoogleFonts.alexandria(fontSize: 14, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
-        prefixIcon: Icon(icon, color: AppColors.primary),
+        prefixIcon: Icon(icon, color: Theme.of(context).primaryColor),
         suffixIcon: suffixIcon,
       ),
       validator: validator,
@@ -539,6 +648,7 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
   }
 
   Widget _sectionLabel(String label) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
@@ -546,16 +656,16 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
         style: GoogleFonts.changa(
           fontWeight: FontWeight.bold,
           fontSize: 13.5,
-          color: AppColors.primary,
+          color: isDark ? AppColors.darkText : Theme.of(context).primaryColor,
         ),
       ),
     );
   }
 
-  Color _levelColor(int level) {
-    if (level <= 3) return AppColors.error;
-    if (level <= 6) return AppColors.orange;
-    return AppColors.green;
+  Color _levelColor(int level, [bool isDark = false]) {
+    if (level <= 3) return isDark ? AppColors.darkRed : AppColors.error;
+    if (level <= 6) return isDark ? AppColors.darkOrange : AppColors.orange;
+    return isDark ? AppColors.darkPrimary : AppColors.green;
   }
 
   String _levelLabel(int level) {
@@ -568,8 +678,42 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedGroupId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('اختر مجموعة أولاً', style: GoogleFonts.tajawal())),
+      AppToast.showWarning(
+        context,
+        'اختر مجموعة أولاً',
+        belowAppBar: true,
+      );
+      return;
+    }
+
+    final groups = widget.groups ?? context.read<GroupsProvider>().groups;
+    final group = groups.where((g) => g.id == _selectedGroupId).firstOrNull;
+    final groupPrice = group?.basePrice ?? group?.monthlyPrice ?? 0.0;
+    final discountVal = double.tryParse(_discountAmountCtrl.text.trim()) ?? 0.0;
+
+    if (discountVal < 0) {
+      AppToast.showWarning(
+        context,
+        'قيمة الخصم لا يمكن أن تكون سالبة',
+        belowAppBar: true,
+      );
+      return;
+    }
+
+    if ((_discountType == 'fixed' || _discountType == 'sibling') && discountVal > groupPrice && groupPrice > 0) {
+      AppToast.showWarning(
+        context,
+        'قيمة الخصم (${ArabicNumbers.convert(discountVal.toInt())} ج) لا يمكن أن تتجاوز سعر المجموعة (${ArabicNumbers.convert(groupPrice.toInt())} ج)',
+        belowAppBar: true,
+      );
+      return;
+    }
+
+    if (_discountType == 'percent' && discountVal > 100) {
+      AppToast.showWarning(
+        context,
+        'نسبة الخصم لا يمكن أن تتجاوز ${ArabicNumbers.convert(100)}٪',
+        belowAppBar: true,
       );
       return;
     }
@@ -602,16 +746,12 @@ class _AddEditStudentScreenState extends State<AddEditStudentScreen> {
     }
 
     if (mounted) {
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isEditing ? '✅ تم تحديث بيانات الطالب' : '✅ تم إضافة الطالب بنجاح',
-            style: GoogleFonts.tajawal(fontWeight: FontWeight.bold),
-          ),
-          backgroundColor: AppColors.green,
-        ),
+      AppToast.showSuccess(
+        context,
+        isEditing ? 'تم تحديث بيانات الطالب' : 'تم إضافة الطالب بنجاح',
+        belowAppBar: true,
       );
+      Navigator.pop(context);
     }
   }
 }

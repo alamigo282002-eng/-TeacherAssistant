@@ -1,5 +1,5 @@
 @META
-generated=2026-11-23T05:50:00Z|commit=0fad4b3|flutter=3.44.9|dart_files_in_lib=162
+generated=2026-12-06T00:00:00Z|commit=working-tree|dart_files_in_lib=150
 
 @THEME
 light_hex|bg=#FFF3EBD6|card=#FFFAF6EA|cardAlt=#FFFFFFFF|ink=#FF02110C|muted=#9902110C|primary=#FF1A422F|border=#FFE2D9C0|red=#FFC84B31|orange=#FFD97706|secondary=#FF2F6B4D|secondaryContainer=#1F1A422F|navActiveBg=#1F1A422F|navActiveIcon=#FF1A422F|src=lib/core/theme/app_theme.dart
@@ -21,14 +21,15 @@ AppButton|lib/core/widgets/app_button.dart|text!:String,onPressed:VoidCallback?,
 AppEntranceAnimation|lib/core/widgets/app_animations.dart|child!:Widget,delayIndex:int=0,duration:Duration=const Duration(milliseconds: 400),slideOffset:double=20.0
 AppErrorState|lib/core/widgets/shared_widgets.dart|message!:String,subtitle:String?,onRetry:VoidCallback?
 AppInteractiveBounce|lib/core/widgets/app_animations.dart|child!:Widget,onTap:VoidCallback?,scaleFactor:double=0.96
-AppScaleButton|lib/core/widgets/app_scale_button.dart|child!:Widget,onTap:VoidCallback?,onLongPress:VoidCallback?,scaleDown:double=0.97,duration:Duration=const Duration(milliseconds: 100)
+AppScaleButton|lib/core/widgets/app_scale_button.dart|child!:Widget,onTap:VoidCallback?,onLongPress:VoidCallback?,scaleDown:double=0.97,duration:Duration=const Duration(milliseconds: 100),enableHaptics:bool=true
+AppSnackBar|lib/core/widgets/app_toast.dart|static show(BuildContext,{message!:String,action:SnackBarAction?,duration:Duration,bottomMargin:double=16.0})
+AppToast|lib/core/widgets/app_toast.dart|static showSuccess/showError/showWarning/showInfo(BuildContext,String,{duration:Duration?,belowAppBar:bool=false,enableHaptics:bool=true})
 AppShimmer|lib/core/widgets/app_shimmer.dart|child!:Widget,baseColor:Color?,highlightColor:Color?,duration:Duration=const Duration(milliseconds: 1500)
 AppSkeletonCard|lib/core/widgets/app_shimmer.dart|height:double=100.0,width:double=double.infinity,borderRadius:double=16.0
 AppSkeletonList|lib/core/widgets/app_shimmer.dart|itemCount:int=5,itemHeight:double=80.0,spacing:double=12.0
 BrandPatternBackground|lib/core/widgets/brand_pattern_background.dart|child!:Widget,patternColor:Color?,spacing:double=48.0
 ConfettiCelebrationOverlay|lib/core/widgets/confetti_celebration.dart|onFinished:VoidCallback?,duration:Duration=const Duration(milliseconds: 2500)
 DotGridSurface|lib/core/widgets/dot_grid_pattern.dart|child!:Widget,color:Color?,border:BoxBorder?,borderRadius:BorderRadiusGeometry?
-EducationalPatternBackground|lib/core/widgets/educational_pattern_background.dart|child!:Widget,color:Color?
 EmptyState|lib/core/widgets/shared_widgets.dart|message!:String,subtitle:String?,icon:IconData=Icons.inbox_outlined,actionLabel:String?,onAction:VoidCallback?
 GroupStatusBadge|lib/core/widgets/shared_widgets.dart|status!:GroupStatus
 LocationBadge|lib/core/widgets/shared_widgets.dart|type!:GroupType
@@ -84,18 +85,16 @@ shell|WidgetsBindingObserver|[cond:lockP.isLockEnabled && state == AppLifecycleS
 @PROVIDERS
 SettingsProvider|lib/features/settings/settings_provider.dart|state:teacherName:String,subject:String,governorate:String,appThemeModeEnum:AppThemeMode,themePreset:String,iconStyleEnum:AppIconStyle,fontFamily:String,boldFont:bool,fontScale:double,customPrimaryColor:Color?,customSecondaryColor:Color?,customAccentColor:Color?,showSessionQuotaBadge:bool,isBiometricEnabled:bool,templateAbsence:String,templateReminder:String,templateFeeReminder:String,templateExamGrade:String,templateExamNotice:String|methods:init()->Future<void>,updateTeacherName(String)->Future<void>,setThemeMode(AppThemeMode)->Future<void>,setThemePreset(String)->Future<void>,setIconStyle(AppIconStyle)->Future<void>,setFontFamily(String)->Future<void>,setBoldFont(bool)->Future<void>,setFontScale(double)->Future<void>,setCustomColors({Color? primary,Color? secondary,Color? accent})->Future<void>,resetCustomTheme()->Future<void>|reg:MultiProvider, lib/app.dart
 LockProvider|lib/features/auth/lock_provider.dart|state:isLockEnabled:bool,isLocked:bool,lockType:LockType,failedAttempts:int,lockoutUntil:DateTime?|methods:loadSettings()->Future<void>,unlockWithBiometrics()->Future<bool>,unlockWithPin(String)->bool,setLockEnabled(bool)->Future<void>,setPin(String)->Future<void>,onAppBackgrounded()->void,onAppResumed()->void|reg:MultiProvider, lib/app.dart
-AuthProvider|lib/features/auth/auth_provider.dart|state:user:dynamic,isAuthenticated:bool,isLoading:bool,error:String?|methods:signInWithEmail(String,String)->Future<bool>,signInWithGoogle()->Future<bool>,signOut()->Future<void>|reg:MultiProvider, lib/app.dart
 ActivityLogProvider|lib/features/reports/activity_log_provider.dart|state:logs:List<ActivityLogModel>,isLoading:bool|methods:loadLogs()->Future<void>,logAction(String,String,{String? entityId,String? details})->Future<void>,clearLogs()->Future<void>|reg:MultiProvider, lib/app.dart
 GroupsProvider|lib/features/groups/groups_provider.dart|state:groups:List<GroupModel>,activeGroups:List<GroupModel>,archivedGroups:List<GroupModel>,groupStudentCounts:Map<String,int>,loading:bool,errorMessage:String?|methods:loadGroups()->Future<void>,addGroup(GroupModel)->Future<void>,updateGroup(GroupModel)->Future<void>,deleteGroup(String)->Future<void>,archiveGroup(String)->Future<void>,restoreGroup(String)->Future<void>|reg:MultiProvider, lib/app.dart
-StudentsProvider|lib/features/students/students_provider.dart|state:students:List<StudentModel>,activeStudents:List<StudentModel>,loading:bool,errorMessage:String?|methods:loadStudents()->Future<void>,addStudent(StudentModel)->Future<void>,updateStudent(StudentModel)->Future<void>,deleteStudent(String)->Future<void>,restoreStudent(String)->Future<void>|reg:MultiProvider, lib/app.dart
+StudentsProvider|lib/features/students/students_provider.dart|state:students:List<StudentModel>,allStudents:List<StudentModel>,archivedCount:int,loading:bool,errorMessage:String?|methods:loadStudents()->Future<void>,addStudent(StudentModel)->Future<void>,updateStudent(StudentModel)->Future<void>,deleteStudent(String)->Future<void>,archiveStudent(String)->Future<void>,unarchiveStudent(String)->Future<void>,archiveBulkStudents(List<String>)->Future<void>,deleteBulkStudents(List<String>)->Future<void>|reg:MultiProvider, lib/app.dart
 AttendanceProvider|lib/features/attendance/attendance_provider.dart|state:attendanceRecords:List<AttendanceModel>,loading:bool,errorMessage:String?|methods:loadAttendance(String,DateTime)->Future<void>,markAttendance(String,String,DateTime,AttendanceStatus,{String? note})->Future<void>,bulkMarkAttendance(String,DateTime,AttendanceStatus)->Future<void>|reg:MultiProvider, lib/app.dart
 HomeProvider|lib/features/home/home_provider.dart|state:stats:HomeStats?,todaysGroups:List<GroupModel>,groupStudentCounts:Map<String,int>,preparedGroupIds:Set<String>,nextSession:NextSessionInfo?,activeSessions:List<ActiveSessionInfo>,todayNote:String,loading:bool,errorMessage:String?,remainingPrepCount:int|methods:loadData()->Future<void>,saveTodayNote(String)->Future<void>,clearTodayNote()->Future<void>|reg:MultiProvider, lib/app.dart
 ExamsProvider|lib/features/exams/exams_provider.dart|state:exams:List<ExamModel>,loading:bool,errorMessage:String?|methods:loadExams()->Future<void>,addExam(ExamModel)->Future<void>,updateExam(ExamModel)->Future<void>,deleteExam(String)->Future<void>,saveMarks(String,Map<String,double>)->Future<void>|reg:MultiProvider, lib/app.dart
-FinanceProvider|lib/features/finance/finance_provider.dart|state:transactions:List<PaymentTransactionModel>,expenses:List<ExpenseModel>,loading:bool,errorMessage:String?|methods:loadData()->Future<void>,addTransaction(PaymentTransactionModel)->Future<void>,deleteTransaction(String)->Future<void>,addExpense(ExpenseModel)->Future<void>,deleteExpense(String)->Future<void>|reg:MultiProvider, lib/app.dart
+FinanceProvider|lib/features/finance/finance_provider.dart|state:transactions:List<PaymentTransactionModel>,expenses:List<ExpenseModel>,activeCollected:double,archivedOrPausedCollected:double,totalExpected:double,totalCollected:double,totalRemaining:double,loading:bool,errorMessage:String?|methods:loadPayments()->Future<void>,loadForMonth(int,int)->Future<void>,setPaymentExact(...)->Future<PaymentSaveResult>,settleStudentArrearsFIFO(...)->Future<List<PaymentRecordResult>>,addExpense(ExpenseModel)->Future<void>,deleteExpense(String)->Future<void>|reg:MultiProvider, lib/app.dart
 NotesProvider|lib/features/notes/notes_provider.dart|state:notes:List<NoteModel>,generalNotes:List<NoteModel>,pinnedNotes:List<NoteModel>,loading:bool,errorMessage:String?|methods:loadNotes()->Future<void>,addNote(NoteModel)->Future<void>,updateNote(NoteModel)->Future<void>,deleteNote(String)->Future<void>,togglePin(String)->Future<void>|reg:MultiProvider, lib/app.dart
 ReportsProvider|lib/features/reports/reports_provider.dart|state:loading:bool,errorMessage:String?|methods:getGroupMonthlyAttendanceReport(String,int,int)->Future<Map<String,dynamic>>,getStudentAttendanceReport(String,DateTime,DateTime)->Future<Map<String,dynamic>>,getExamPerformanceReport(String)->Future<Map<String,dynamic>>,resetAllPoints()->Future<bool>|reg:MultiProvider, lib/app.dart
 PdfExamsProvider|lib/features/pdf_exam/pdf_exams_provider.dart|state:exams:List<PdfExamModel>,loading:bool,errorMessage:String?|methods:load()->Future<void>,add(PdfExamModel)->Future<void>,update(PdfExamModel)->Future<void>,delete(String)->Future<void>|reg:MultiProvider, lib/app.dart
-CloudSyncService|lib/core/services/cloud_sync_service.dart|state:syncStatus:SyncStatus,isSyncing:bool,lastSyncTime:DateTime?|methods:syncAll()->Future<bool>,uploadBackup()->Future<bool>,downloadBackup()->Future<bool>|reg:MultiProvider, lib/app.dart
 
 @ROUTES
 nav|imperative Navigator.push (no route table)
@@ -105,13 +104,16 @@ nav|imperative Navigator.push (no route table)
 [AttendanceScreen] lib/features/attendance/attendance_screen.dart
   P: AttendanceProvider, GroupsProvider
   W: Scaffold
-    appBar: AppBar("الحضور والغياب" + "{_selectedGroupName}")
-    body: Column > _buildTopControlsHeader > [cond:!provider.loading && provider.entries.isNotEmpty] _buildInteractiveStatsAndSearchBar + Expanded > [cond:provider.loading] AppSkeletonList + [cond:provider.errorMessage != null] AppErrorState + [cond:provider.entries.isEmpty] ("لا يوجد طلاب مسجلين في هذه المجموعة") + ListView<DailyStudentFollowupCard>
-    fab: [cond:showSaveFab] FloatingActionButton.extended("اعتماد ومزامنة الحصة · {provider.presentCount} حاضر / {provider.absentCount} غايب")
-  A: <dyn:expr>|tap -> sheet:SessionPickerBottomSheet
-  A: "الطلاب الغائبين"|tap -> sheet:AbsenteesBottomSheet
-  A: "تصدير PDF"|tap -> push:PdfViewerScreen
-  A: "اعتماد ومزامنة الحصة"|tap -> act:AttendanceProvider.save()
+    appBar: AppBar("الحضور والغياب" + "{_selectedGroupName}" + [cond:currentGroup.isPerSession] TextButton.icon("تحصيل الحصة"))
+    body: Column > _buildTopHeaderArea(_buildDateSelectorBar(ArabicNumbers.convert(date) + [cond:isToday] 6px dot + "اليوم" + chevron) + [cond:!provider.loading && provider.entries.isNotEmpty] (_buildSearchField + _buildFilterTabsRow("الكل (n)" / "حاضر (n)" / "غائب (n)")) + [cond:_isScrolled] hairlineBottomDivider) + Expanded > [cond:provider.loading] AppSkeletonList + [cond:provider.errorMessage != null] AppErrorState + [cond:provider.entries.isEmpty] ("لا يوجد طلاب مسجلين في هذه المجموعة") + _buildViewContent(SectionHeader("قائمة المتابعة (n)" + _buildMarkAllPresentButton("تحضير الكل")) + ListView<DailyStudentFollowupCard>)
+    fab: [cond:showSaveFab] FloatingActionButton.extended("حفظ الحضور  |  {present} حاضر / {absent} غائب")
+  A: DateSelectorBar|tap -> sheet:SessionPickerBottomSheet
+  A: "تحصيل الحصة"|tap -> push:SessionPaymentScreen(group, date) [cond:currentGroup.isPerSession]
+  A: "تحضير الكل"|tap -> act:AttendanceProvider.markAllPresent()
+  A: SessionPickerBottomSheet("تحصيل الحصة")|tap -> push:SessionPaymentScreen [cond:group.isPerSession]
+  A: SessionPickerBottomSheet("واتساب الغائبين")|tap -> sheet:AbsenteesBottomSheet
+  A: SessionPickerBottomSheet("تصدير تقرير الحصة (PDF)")|tap -> push:PdfViewerScreen
+  A: "حفظ الحضور"|tap -> act:AttendanceProvider.save() -> [cond:currentGroup.isPerSession] AppSnackBar("تحصيل الحصة") -> push:SessionPaymentScreen
   A: "إعادة المحاولة"|tap -> act:AttendanceProvider.loadForGroup()
   E: AppErrorState("تعذر جلب بيانات الحضور للمجموعة، يرجى المحاولة مرة أخرى",retry->AttendanceProvider.loadForGroup())[cond:provider.errorMessage != null] | EmptyState("لا يوجد طلاب مسجلين في هذه المجموعة")[cond:provider.entries.isEmpty]
 ## lib/features/auth/
@@ -143,7 +145,7 @@ nav|imperative Navigator.push (no route table)
 [DeveloperOptionsScreen] lib/features/developer/developer_options_screen.dart
   P: StudentsProvider, GroupsProvider, FinanceProvider, NotesProvider, HomeProvider, SettingsProvider
   W: Scaffold
-    appBar: AppBar("توليد طلاب تجريبيين (Generate Fake Students)")
+    appBar: AppBar("خيارات المطور والتجريب")
     body: ListView > (<dyn:expr>) + (<dyn:expr>) + (<dyn:expr>)
   A: <dyn:expr>|tap -> sheet:DeveloperOptionsScreen#inline_1
   A: <dyn:expr>|tap -> dialog:ConfirmationDialog
@@ -183,61 +185,71 @@ nav|imperative Navigator.push (no route table)
   P: FinanceProvider
   W: Scaffold
     appBar: AppBar("إدارة المصروفات")
-    body: Column > ("إجمالي المصروفات") + [cond:provider.expenses.isEmpty] EmptyState("لا توجد مصروفات مسجلة") + ListView<ExpenseCard>
-    fab: FloatingActionButton("إضافة مصروف جديد")
-  A: "إضافة مصروف جديد"|tap -> dialog:ExpensesScreen#inline_1
-  A: "تاريخ المصروف"|tap -> sys:showDatePicker
-  E: EmptyState("لا توجد مصروفات مسجلة")[cond:provider.expenses.isEmpty]
+    body: RefreshIndicator > CustomScrollView > MonthNavigatorBar + TotalExpensesBanner(soft error tint + grouped currency + pluralized count) + SearchField + CategoryFilterChips("الكل" [text-only], categories, "إضافة تصنيف") + [cond:filteredExpenses.isEmpty] EmptyState("لا توجد مصروفات مسجلة") / SliverList<ExpenseCard(grouped amount + category badge + Eastern Arabic date + "تعديل"/"حذف" menu)>
+    fab: FloatingActionButton.extended("تسجيل مصروف")
+  A: "تسجيل مصروف"|tap -> sheet:ExpensesScreen#inline_1
+  A: "إضافة تصنيف"|tap -> dialog:ExpensesScreen#inline_2
+  E: EmptyState("لا توجد مصروفات مسجلة")[cond:filteredExpenses.isEmpty]
 [FinanceScreen] lib/features/finance/finance_screen.dart
   P: FinanceProvider
   W: Scaffold
-    appBar: AppBar("المالية الرئيسية")
-    body: SingleChildScrollView > (<dyn:expr>) + (<dyn:expr>) + (<dyn:expr>) + ("التقارير المالية")
-  A: "سجل المدفوعات والمعاملات"|tap -> push:PaymentHistoryScreen
-  A: "سداد مجمع"|tap -> push:SubscriptionsScreen
+    appBar: AppBar("المالية الرئيسية" + HistoryIconButton + PdfExportIconButton)
+    body: RefreshIndicator > CustomScrollView > _buildMonthNavigator + _buildNetProfitHeroCard(cardColor/cardBorder + "صافي أرباح الشهر" + emoji-free "فائض مالي"/"عجز مالي" + grouped net amount + 4 interactive metrics: "المتوقع"/"المقبوضات"/"المصروفات"/"المتبقي") + HubCards("التحصيل والاشتراكات" + "إدارة المصروفات" "{amount} مصروفات")
+    fab: FloatingActionButton.extended("سداد سريع") -> sheet:_QuickPaySearchSheet(emoji-free, Icons.payments_outlined, grouped currency, per_session "سداد الشهر ({amount})" / "متبقي الشهر")
+  A: "سجل المعاملات واليومية"|tap -> push:PaymentHistoryScreen
+  A: "التحصيل والاشتراكات"|tap -> push:SubscriptionsScreen
   A: "إدارة المصروفات"|tap -> push:ExpensesScreen
-  A: <dyn:expr>|tap -> push:PdfViewerScreen
+  A: MetricItem|tap -> dialog:_showMetricDetailDialog
+  A: "تصدير التقرير المالي الشامل"|tap -> push:PdfViewerScreen
   E: -
 [PaymentHistoryScreen] lib/features/finance/payment_history_screen.dart
   P: -
   W: Scaffold
-    appBar: AppBar("سجل المدفوعات والمعاملات")
-    body: Column > [cond:transactions.isEmpty] EmptyState(<dyn:expr>) + ListView<PaymentHistoryTile>
-  A: "كشف الحساب والمالية"|tap -> push:StudentFinancialDetailsScreen
-  E: EmptyState(<dyn:expr>)[cond:transactions.isEmpty]
+    appBar: AppBar("سجل المدفوعات والمعاملات" + RefreshIconButton)
+    body: Column > SearchBar + FilterChips(DateFilters + "المجموعة: الكل" [text-only] + MethodChips("كل الطرق", "نقداً", "فودافون كاش", "إنستاباي", "تحويل بنكي")) + SummaryBanner(primary soft tint + grouped total/avg + pluralized operations count) + Expanded > [cond:_transactions.isEmpty] EmptyState / ListView<TransactionCard(Arabic 12h date/time + converted note + left amount + side-by-side Icons.chevron_left_rounded)>
+  A: "تاريخ مخصص"|tap -> sys:showDateRangePicker(locale:ar)
+  A: TransactionCard|tap -> push:StudentFinancialDetailsScreen
+  E: EmptyState("لا توجد معاملات مالية مسجلة بعد" / "لم يتم العثور على معاملات مطابقة للفلتر")[cond:_transactions.isEmpty]
 [SessionPaymentScreen] lib/features/finance/session_payment_screen.dart
   P: FinanceProvider
   W: Scaffold
-    appBar: AppBar("تحصيل الحصة")
-    body: Column > (<dyn:expr>) + Expanded > ListView<StudentPaymentRow>
+    appBar: AppBar("تحصيل الحصة (دفع بالحصة)" / subtitle: "{group} · {arabicDate}" [appBarFg], BackButton)
+    body: Column > (InfoStrip(Icons.payments_outlined + sessionRate + discounted expectedToday) + QuickStats(soft emerald/red tags) + Expanded > ListView<StudentSessionCard(calm attendance badges + [cond:exempt] "معفى" / [cond:paid && absent] "مسدد (غائب)" + undo / [cond:paid] "تم السداد" | "دفع جزئي · {amount}" + edit + undo / "دفع مخصص / جزئي" edit + "سداد الحصة" solid primary CTA; long-press -> custom/partial dialog)>)
   A: "الحضور والغياب"|tap -> push:AttendanceScreen
+  A: "دفع مخصص / جزئي" / "تعديل مبلغ الحصة" / Card LongPress|tap -> dialog:SessionPaymentScreen#inline_1
   E: -
 [StudentFinancialDetailsScreen] lib/features/finance/student_financial_details_screen.dart
   P: FinanceProvider
   W: Scaffold
-    appBar: AppBar("كشف الحساب والمالية")
-    body: Column > (<dyn:expr>) + Expanded > ListView<FinancialTransactionCard>
-  A: <dyn:expr>|tap -> dialog:StudentFinancialDetailsScreen#inline_1
-  A: <dyn:expr>|tap -> sys:showDatePicker
-  E: EmptyState(<dyn:expr>)[cond:transactions.isEmpty]
+    appBar: AppBar("كشف الحساب والمالية" + ShareIconButton + RefreshIconButton)
+    body: Column > BalanceSummaryCard(cardColor/cardBorder + soft status pill "معفى"/"لا توجد مستحقات"/"رصيد مقدم {amount}"/"مسدد بالكامل"/"متبقي {amount}" + calm grouped stat tiles) + QuickActionBar("تسجيل دفعة", "سداد المتبقي") + SegmentedTabBar("السجل الشهري", "سجل المعاملات", zero underline) + Expanded > TabBarView(MonthlyCard("معفى"/"لا توجد حصص"/"لا توجد مستحقات"/"مدفوع بدون حصص"/"رصيد مقدم"/"مدفوع بالكامل"/"دفع جزئي"/"غير مدفوع" + "المدفوع: X / Y") + edit_note("تعديل إجمالي سداد الشهر") / TransactionCard(Arabic 12h timestamp + calm neutral/error avatar + grouped currency))
+  A: "تسجيل دفعة"|tap -> dialog:StudentFinancialDetailsScreen#inline_1 ("تسجيل دفعة للطالب" / "تسجيل دفعة جديدة" + monthly paid/remaining summary + additive payment)
+  A: "تعديل إجمالي سداد الشهر"|tap -> dialog:StudentFinancialDetailsScreen#inline_1_edit ("تعديل إجمالي سداد الشهر" / "إجمالي المدفوع لهذا الشهر")
+  A: "سداد المتبقي"|tap -> dialog:StudentFinancialDetailsScreen#inline_2 (FIFO chronological arrears settlement)
+  E: EmptyState("لا توجد سجلات شهرية مسجلة بعد" / "لا توجد حركات دفع مسجلة حتى الآن")
 [SubscriptionsScreen] lib/features/finance/subscriptions_screen.dart
   P: FinanceProvider
   W: Scaffold
-    appBar: AppBar("سداد مجمع")
-    body: Column > (<dyn:expr>) + Expanded > ListView<SubscriptionCard>
+    appBar: AppBar("التحصيل واشتراكات الطلاب" / "ماليات: {groupName}")
+    body: CustomScrollView > MonthNavigatorBar + SearchField + GroupFilterChips + StatusFilterTabs("الكل" [text-only], "غير مسدد", "مسدد", "خصومات وإعفاءات") + SliverList<GroupPaymentCard(Arabic pluralization + grouped collected/remaining + [cond:expanded && isPerSession] PerSessionInfoCard(calm tonal card + "نظام الدفع: بالحصة (يومي)" + "تحصيل حصة اليوم" solid primary CTA + "تاريخ آخر" -> localized showDatePicker) + ListView<StudentPaymentTile(name + inline session count + full-width 2-line due/paid summary + [cond:per_session && remaining>0] "متبقي الشهر" + [cond:priorArrears>0] WarmAmberPill("متأخرات سابقة: {amount}") -> push:StudentFinancialDetailsScreen + "إعفاء"/"لا توجد حصص"/"رصيد مقدم"/"مسدد"/"سداد {amount}" | "سداد الشهر ({amount})")>)>
   A: <dyn:expr>|tap -> dialog:SubscriptionsScreen#inline_1
-  A: <dyn:expr>|tap -> sys:showDatePicker
-  A: "تحصيل الحصة"|tap -> push:SessionPaymentScreen
+  A: "متأخرات سابقة: {amount}"|tap -> push:StudentFinancialDetailsScreen
+  A: "تاريخ آخر"|tap -> sys:showDatePicker(locale:ar)
+  A: "تحصيل حصة اليوم"|tap -> push:SessionPaymentScreen
   A: "تصدير تقرير PDF"|tap -> push:PdfViewerScreen
-  E: EmptyState(<dyn:expr>)[cond:subscriptions.isEmpty]
+  E: EmptyState(Icons.payments_outlined + "لا توجد بيانات اشتراكات لهذا الشهر")[cond:subscriptions.isEmpty]
 ## lib/features/groups/
 [AddEditGroupScreen] lib/features/groups/add_edit_group_screen.dart
   P: SettingsProvider, GroupsProvider
   W: Scaffold
-    appBar: AppBar("إضافة مادة جديدة")
-    body: Form > SingleChildScrollView > ("اسم المجموعة") + (<dyn:expr>) + (<dyn:expr>) + (<dyn:expr>)
-  A: <dyn:expr>|tap -> sys:showTimePicker
-  A: "حفظ المجموعة"|tap -> act:GroupsProvider.addGroup()
+    appBar: AppBar(isEditing ? "تعديل المجموعة" : "إضافة مجموعة جديدة")
+    body: Form > [cond:groupFormStyle == 'compact'] _buildCompactForm / _buildClassicForm (GroupName + SubjectSelection(FilterChip) + TypeSelector(domain/videocam/homework + borderless "تغيير") + PaymentModeSelector(calendar/timelapse, monthly/per_session price with Icons.payments_outlined) + ScheduleSection("مواعيد شائعة:" presets + 2-row session layout: Day dropdown 100% width, Time 50% + Duration 50%, single subtle border with borderless soft-tinted conflict warning) + WhatsAppLink + Notes)
+    bottomNavigationBar: _buildStickyBottomActionBar(hairlineTopDivider + Row > AppButton("إلغاء", flex:1, outlined) + AppButton("حفظ التعديلات"/"إضافة المجموعة", flex:2))
+  A: TimePickerButton|tap -> sys:showTimePicker
+  A: "إضافة موعد آخر"|tap -> act:_addDay()
+  A: "مادة جديدة"|tap -> dialog:_addNewSubjectDialog
+  A: "حفظ التعديلات" / "إضافة المجموعة"|tap -> act:GroupsProvider.addGroup() / updateGroup()
+  A: "إلغاء"|tap -> pop
   E: -
 [CancelSessionScreen] lib/features/groups/cancel_session_screen.dart
   P: SettingsProvider
@@ -250,35 +262,55 @@ nav|imperative Navigator.push (no route table)
 [GroupProfileScreen] lib/features/groups/group_profile_screen.dart
   P: FinanceProvider, GroupsProvider, SettingsProvider
   W: Scaffold
-    appBar: AppBar("بروفايل المجموعة")
-    body: Column > (<dyn:expr>) + (<dyn:expr>) + Expanded > ListView<StudentInGroupTile>
-  A: "الحضور والغياب"|tap -> push:AttendanceScreen
-  A: "سداد مجمع"|tap -> push:SubscriptionsScreen
-  A: "الاختبارات والتقييمات"|tap -> push:ExamsScreen
-  A: "إضافة طالب جديد"|tap -> push:AddEditStudentScreen
+    appBar: AppBar(_group.name [centerTitle:false, maxLines:1, ellipsis] + PDF IconButton("تقرير المجموعة") + Edit IconButton("تعديل المجموعة") + PopupMenuButton("إلغاء حصة ومراسلة الطلاب", "إيقاف مؤقت"/"تنشيط المجموعة", "حذف المجموعة"))
+    body: RefreshIndicator > SingleChildScrollView > Column > HeroOverviewCard + SmartGroupHealthCard + PrimaryAttendanceCTA("تسجيل الحضور والغياب", colorScheme.primary, onPrimary_ink, zero_heavy_shadow, rtl_left_arrow) + TonalQuickActionsRow("الماليات", "الاختبارات", "واتساب") + StudentsSection(CalmStudentCard[exempt:"معفى"+"بدون رسوم شهرية" | per_session zero-sessions:"لا توجد حصص مسجلة"+tappable "لا توجد حصص" | advance:"مدفوع X · بدون حصص مستحقة"+tappable "رصيد مقدم" | paid:"مدفوع X ج.م"+tappable "تم الدفع ✓" | unpaid:"المطلوب: X ج.م"+primary "سداد X ج.م", overflow_safe_1.25x])
+  A: "تسجيل الحضور والغياب"|tap -> push:AttendanceScreen
+  A: "تقرير المجموعة"|tap -> sheet:ExportOptionsSheet
+  A: "تعديل المجموعة"|tap -> push:AddEditGroupScreen
+  A: "إلغاء حصة ومراسلة الطلاب"|tap -> sheet:CancelSessionSheet
+  A: "الماليات"|tap -> push:SubscriptionsScreen
+  A: "الاختبارات"|tap -> push:ExamsScreen
+  A: "واتساب"|tap -> dialog:WhatsAppQrDialog / AddWhatsAppLinkDialog
+  A: "إضافة طالب"|tap -> push:AddEditStudentScreen
+  A: "تم الدفع ✓" / "سداد X ج.م"|tap -> sheet:PaymentOptionsSheet
   A: "ملف الطالب"|tap -> push:StudentDetailScreen
-  A: "إلغاء حصة"|tap -> sheet:CancelSessionSheet
-  A: <dyn:expr>|tap -> dialog:WhatsAppQrDialog
   E: EmptyState("لا يوجد طلاب مسجلين في هذه المجموعة")[cond:students.isEmpty]
 [GroupsScreen] lib/features/groups/groups_screen.dart
   P: GroupsProvider
-  W: Scaffold
-    appBar: AppBar("المجموعات" + "تم تحديد {ArabicNumbers.convert(_selectedGroupIds.length)} مجموعة")
-    body: Column > SearchBar + FilterChips + [cond:provider.errorMessage != null] AppErrorState + [cond:provider.groups.isEmpty] EmptyState("لا توجد مجموعات دراسية حالياً") + ListView<GroupCard>
-    fab: FloatingActionButton("إضافة مجموعة جديدة")
-  A: "إضافة مجموعة جديدة"|tap -> push:AddEditGroupScreen
+  W: PopScope(exit _isSelectionMode on Back) > Scaffold
+    appBar: AppBar("إدارة المجموعات" + [cond:totalGroupsCount > 0] Subtitle(Arabic plural: "{n} مجموعة/مجموعات/مجموعتان · {n} طالب/طلاب/طالبان/بدون طلاب") + [cond:!_isSelectionMode && totalGroupsCount > 0] UnboxedSortButton + UnboxedMultiSelectButton + [cond:_isSelectionMode] "اختر المجموعات" / "تم تحديد {count} مجموعة" + SelectAllButton + [cond:_isSelectionMode] PauseButton(disabled:0) + DeleteButton(disabled:0) + CloseButton)
+    body: Column > [cond:!_isSelectionMode && totalGroupsCount > 0] StickySearchHeader(SearchBar + FilterButton, scaffoldBg + [cond:isScrolled] hairlineBottomDivider) + [cond:provider.errorMessage != null] AppErrorState + [cond:totalGroupsCount == 0] EmptyState("لسه معندكش مجموعات") + [cond:totalGroupsCount > 0 && combinedGroups.isEmpty] EmptyState("مفيش نتائج مطابقة") + ListView<ActiveGroupCards(compact 3-line hierarchy: name + borderless 6px dot status indicator ("النهاردة {time}" / "متوقفة"), metadata row, schedule & students row, hairline divider, context-aware "تحضير" button + lightweight borderless WhatsApp/Finance tonal icons) + [cond:pausedGroups.isNotEmpty] CollapsibleSection("المجموعات المتوقفة ({count})", collapsed:default)>
+    fab: FloatingActionButton("مجموعة جديدة")[cond:!_isSelectionMode && totalGroupsCount > 0]
+  A: "إنشاء أول مجموعة"|tap -> push:AddEditGroupScreen
+  A: "مجموعة جديدة"|tap -> push:AddEditGroupScreen
   A: "بروفايل المجموعة"|tap -> push:GroupProfileScreen
-  A: "الحضور والغياب"|tap -> push:AttendanceScreen
+  A: "تصفية نوع المجموعات"|tap -> sheet:FilterBottomSheet
+  A: "تحضير"|tap -> push:AttendanceScreen
+  A: "جروب واتساب"|tap -> call:GroupWhatsAppHelper.openOrAddWhatsAppGroup
+  A: "ماليات المجموعة"|tap -> push:SubscriptionsScreen
+  A: "إعادة تفعيل"|tap -> act:GroupsProvider.restoreGroup()
   A: "إلغاء حصة"|tap -> sheet:CancelSessionSheet
-  E: AppErrorState(<dyn:expr>)[cond:provider.errorMessage != null] | EmptyState("لا توجد مجموعات دراسية حالياً")[cond:provider.groups.isEmpty]
+  A: "تحديد الكل"|tap -> act:_toggleSelectAll()
+  A: "حسب التاريخ" / "حسب الاسم" / "حسب عدد الطلاب"|tap -> act:setState(_sortBy)
+  E: AppErrorState(<dyn:expr>)[cond:provider.errorMessage != null] | EmptyState("لسه معندكش مجموعات")[cond:totalGroupsCount == 0] | EmptyState("مفيش نتائج مطابقة")[cond:combinedGroups.isEmpty]
 ## lib/features/home/
 [HomeScreen] lib/features/home/home_screen.dart
-  P: HomeProvider
-  W: Scaffold > RefreshIndicator > SingleChildScrollView > HomeHeaderSection(HomeLiveClockWidget + HomeStatsRow(HomeQuickNoteWidget)) + HomeActiveSessionsSection + HomeTodayGroupsSection
-  A: "غائبون اليوم"|tap -> sheet:AbsenteesBottomSheet
-  A: <dyn:expr>|tap -> push:AttendanceScreen
+  P: HomeProvider, SettingsProvider
+  W: Scaffold > RefreshIndicator(loadData) > SingleChildScrollView > HomeHeaderSection(HomeLiveClockWidget + HomeStatsRow[clear zero ٠]) + QuickNoteStrip("اكتب ملاحظة للنهاردة..." + LTR-directed RTL chevron) + [cond:provider.todaysGroups.isEmpty] EmptyState("يومك فاضي النهاردة") + HomeActiveSessionsSection(pre-attendance "تسجيل الحضور" / post-attendance "تم التحضير ✓" or "تم التحضير · X غائبين", "مراسلة الغائبين (X)", "تعديل الحضور") + HomeTodayGroupsSection(chronological sort, concise fit-checked metadata, "فاضل X للحضور" / "كل الحصص اتحضرت ✓" badge, LTR-directed RTL chevron)
+  A: "اكتب ملاحظة للنهاردة..."|tap -> sheet:HomeQuickNoteSheet
+  A: "كل الطلاب"|tap -> tab:StudentsScreen
+  A: "الغياب النهاردة"|tap -> sheet:AbsenteesBottomSheet
+  A: "تسجيل الحضور" / "تعديل الحضور"|tap -> push:AttendanceScreen
+  A: "مراسلة الغائبين (X)"|tap -> sheet:AbsenteesBottomSheet(groupId)
+  A: "الماليات"|tap -> push:SubscriptionsScreen
+  A: "امتحان"|tap -> push:AddEditExamScreen
+  A: "إضافة طالب"|tap -> push:AddEditStudentScreen
+  A: "رابط واتساب"|tap -> call:GroupWhatsAppHelper.openOrAddWhatsAppGroup
+  A: "إلغاء الحصة"|tap -> push:CancelSessionScreen
+  A: "عرض جدول الأسبوع"|tap -> tab:ScheduleScreen
+  A: <dyn:expr>|tap -> push:GroupProfileScreen
   A: <dyn:expr>|refresh -> act:HomeProvider.loadData()
-  E: AppErrorState(<dyn:expr>,retry->HomeProvider.loadData())[cond:provider.errorMessage != null]
+  E: AppErrorState(<dyn:expr>,retry->HomeProvider.loadData())[cond:provider.errorMessage != null] | EmptyState("يومك فاضي النهاردة")[cond:provider.todaysGroups.isEmpty]
 ## lib/features/notes/
 [AddNoteScreen] lib/features/notes/add_note_screen.dart
   P: StudentsProvider, GroupsProvider, NotesProvider
@@ -299,18 +331,17 @@ nav|imperative Navigator.push (no route table)
 [AppSetupScreen] lib/features/onboarding/app_setup_screen.dart
   P: SettingsProvider
   W: Scaffold > OnboardingPatternBackground > SafeArea > SingleChildScrollView > ("إعداد التطبيق") + (<dyn:expr>) + (<dyn:expr>) + (<dyn:expr>) + AppButton("بدء استخدام التطبيق")
-  A: <dyn:expr>|tap -> sheet:SpecialtiesBottomSheet
   A: "بدء استخدام التطبيق"|tap -> replace:MainShell
   E: -
 [OnboardingScreen] lib/features/onboarding/onboarding_screen.dart
-  P: SettingsProvider, LockProvider, AuthProvider
+  P: SettingsProvider, LockProvider
   W: Scaffold > OnboardingPatternBackground > PageView > (<dyn:expr>) + (<dyn:expr>) + (<dyn:expr>) + ("تفعيل قفل التطبيق")
   A: "تخطي"|tap -> replace:AppSetupScreen
   A: "ابدأ الآن"|tap -> replace:AppSetupScreen
   E: -
 ## lib/features/online_quiz/
 [CreateOnlineQuizScreen] lib/features/online_quiz/screens/create_online_quiz_screen.dart
-  P: GroupsProvider, SettingsProvider, AuthProvider
+  P: GroupsProvider, SettingsProvider
   W: Scaffold
     appBar: AppBar("خلط الأسئلة والخيارات")
     body: Form > SingleChildScrollView > (<dyn:expr>) + ("المجموعة المستهدفة") + (<dyn:expr>) + (<dyn:expr>)
@@ -370,41 +401,54 @@ nav|imperative Navigator.push (no route table)
 [AttendanceReportsScreen] lib/features/reports/screens/attendance_reports_screen.dart
   P: -
   W: Scaffold
-    appBar: AppBar("تقارير الحضور والغياب")
-    body: Column > (<dyn:expr>) + [cond:sessions.isEmpty] EmptyState(<dyn:expr>) + ListView<SessionReportTile>
-  A: "تفاصيل تقرير الحصة"|tap -> push:GroupSessionReportDetailScreen
-  A: <dyn:expr>|tap -> sys:showDatePicker
-  A: "تصدير تقرير PDF"|tap -> push:PdfViewerScreen
-  E: EmptyState(<dyn:expr>)[cond:sessions.isEmpty]
+    appBar: AppBar(BackButton(white) + "تقارير الحضور والغياب" + FilterIconButton)
+    body: ColoredBox(headerGradientEnd) > Column > _buildCalendarHeader(tappable ArabicMonthYear EasternArabic + "اليوم" + tonal 36x36 CalendarButton) + Expanded > ColoredBox(headerGradientEnd) > ClipRRect(radius:28) > Material > SectionHeader(Icons.bar_chart_rounded + "حصص {day} ({dayNum} {month})") + [cond:sessions.isEmpty] EmptyState / ListView<StreamlinedGroupReportCard(groupName + 12h ArabicTime + semantic status badge + labeled counts + chevron_left_rounded)>
+  A: card|tap -> push:GroupSessionReportDetailScreen
+  A: CalendarButton|MonthHeader|tap -> sys:showDatePicker(locale:ar)
+  A: FilterIconButton|tap -> sheet:"تصفية تقارير المجموعات"
+  E: EmptyState("لا توجد حصص مسجلة أو مجدولة يوم {dayName}")[cond:sessions.isEmpty]
 [GroupSessionReportDetailScreen] lib/features/reports/screens/attendance_reports_screen.dart
   P: -
   W: Scaffold
-    appBar: AppBar("تفاصيل تقرير الحصة")
-    body: Column > (<dyn:expr>) + Expanded > ListView<AttendanceStudentDetailRow>
-  A: "تصدير PDF"|tap -> push:PdfViewerScreen
-  E: -
+    appBar: AppBar(BackButton + "تقرير حضور: {group.name}" + ArabicEasternDate subtitle)
+    body: CustomScrollView > StatsSummaryCard(19sp bold "حاضر" + "غائب" + "الواجب" + "سدد اليوم"/"سدد الشهر") + SearchField + FilterChips(primary tonal selected + EasternArabic counts) + SliverList<_buildStudentInspectionCard(emoji-free semantic attendance pill + ScoreTile + HomeworkTile + calm PaymentStrip + optional Note)>
+  A: FilterChip|tap -> setState(_filter)
+  E: Center("لا يوجد طلاب مطابقين للبحث أو الفلتر")[cond:filteredStudents.isEmpty]
 [ReportsScreen] lib/features/reports/reports_screen.dart
-  P: ReportsProvider, StudentsProvider
+  P: ReportsProvider
   W: Scaffold
-    appBar: AppBar("تصفير نقاط جميع الطلاب")
-    body: SingleChildScrollView > (<dyn:expr>) + (<dyn:expr>) + (<dyn:expr>) + ("سجل العمليات والنشاطات")
+    appBar: -
+    body: SafeArea > ListView(padding: 16,14,16,100) > _buildHeader("التقارير والخدمات" + "كل أدواتك وتقاريرك في مكان واحد") + 4x _SectionGroup<_SectionTile>
+  A: "الماليات والاشتراكات"|tap -> push:FinanceScreen
   A: "تقارير الحضور والغياب"|tap -> push:AttendanceReportsScreen
-  A: "سجل العمليات والنشاطات"|tap -> push:ActivityLogsScreen
-  A: "ملف الطالب"|tap -> push:StudentDetailScreen
-  A: "شهادات التقدير"|tap -> push:CertificateEditorScreen
+  A: "سجل الاختبارات والتقييم"|tap -> push:ExamsScreen
+  A: "كويز أونلاين للطلاب"|tap -> push:OnlineQuizzesListScreen
+  A: "تجهيز امتحان من PDF"|tap -> push:PdfExamsListScreen
+  A: "دفتر الملاحظات"|tap -> push:NotesScreen
+  A: "لوحة الشرف والمتفوقين"|tap -> push:_openReport:Leaderboard
+  A: "شهادات التقدير"|tap -> push:CertificatesScreen
+  A: "سجل النشاطات والعمليات"|tap -> push:ActivityLogsScreen
+  A: "الإعدادات العامة"|tap -> push:SettingsScreen
   A: "تصفير نقاط جميع الطلاب"|tap -> dialog:ReportsScreen#inline_1
-  E: AppErrorState(<dyn:expr>)[cond:hasError]
+  A: "ملف الطالب"|tap -> push:StudentDetailScreen
+  A: "إصدار شهادة تقدير"|tap -> push:CertificateEditorScreen
+  E: -
 ## lib/features/schedule/
 [ScheduleScreen] lib/features/schedule/schedule_screen.dart
   P: GroupsProvider, SettingsProvider
   W: Scaffold
-    appBar: AppBar("كل المجموعات (All Calendar)")
-    body: Column > (<dyn:expr>) + [cond:sessions.isEmpty] EmptyState(<dyn:expr>) + ListView<ScheduleSessionCard>
-  A: <dyn:expr>|tap -> push:AttendanceScreen
-  A: "بروفايل المجموعة"|tap -> push:GroupProfileScreen
-  A: "إلغاء حصة"|tap -> sheet:CancelSessionSheet
-  A: "إضافة مجموعة جديدة"|tap -> push:AddEditGroupScreen
-  E: EmptyState(<dyn:expr>)[cond:sessions.isEmpty]
+    appBar: -
+    body: Column > ColoredBox(headerGradientEnd) > _buildCalendarHeader (44x44 Month/Week toggle with warm cream/emerald palette, outward RTL chevrons, smooth swipe gestures, Eastern Arabic month/year, non-neon day pills) + _buildAppointmentsSurface (seamless headerGradientEnd corner wrapper, warm cardBorder drag handle, Row 1 Expanded title "المواعيد والحصص" + combined subtitle "{ArabicDate} · {sessionsCount}" & 40x40 tune filter button, Row 2 calm pending attendance line "فاضل حصة واحدة / حصتين / X حصص / X حصة للتحضير", compact borderless active filter strip, concise conflict banner "تعارض في المواعيد: (X و Y) الساعة T") + RefreshIndicator > [cond:sessions.isEmpty] EmptyState("مفيش حصص في اليوم ده") | ListView<_buildScheduleItemCard(clean cardBorder surface, 7px earthy-red conflict dot next to time, inline status indicators, height:42 outlined "إضافة طلاب"[studentCount==0] / "تسجيل الحضور"/"تعديل الحضور" + ghost "إلغاء")>
+  A: "تسجيل الحضور"|"تعديل الحضور"|tap -> push:AttendanceScreen
+  A: "إضافة طلاب"[cond:studentCount==0]|tap -> push:AddEditStudentScreen
+  A: card|tap -> push:GroupProfileScreen
+  A: "إلغاء"|tap -> sheet:CancelSessionSheet
+  A: "إضافة مجموعة"|tap -> push:AddEditGroupScreen
+  A: "عرض كل المجموعات"|tap -> act:setState(_selectedGroupId=null)
+  A: "اليوم"|tap -> act:_selectToday()
+  A: tune_filter|tap -> sheet:ScheduleScreen#inline_1
+  E: EmptyState("مفيش حصص في اليوم ده", action->"إضافة مجموعة")[cond:daySessions.isEmpty && _selectedGroupId == null] | EmptyState("مفيش حصص للمجموعة دي في اليوم ده", action->"عرض كل المجموعات")[cond:daySessions.isEmpty && _selectedGroupId != null]
+  E: AppErrorState(<dyn:expr>, retry->GroupsProvider.loadGroups())[cond:groupsP.error != null] | EmptyState.groups(action->"إنشاء أول مجموعة")[cond:groupsP.groups.isEmpty]
 ## lib/features/settings/
 [FontSettingsScreen] lib/features/settings/font_settings_screen.dart
   P: SettingsProvider
@@ -417,7 +461,7 @@ nav|imperative Navigator.push (no route table)
   P: -
   W: Scaffold
     appBar: AppBar("سياسة الخصوصية")
-    body: SingleChildScrollView > (<dyn:expr>) + (<dyn:expr>) + ("النسخ الاحتياطي المشفر")
+    body: SingleChildScrollView > (<dyn:expr>) + (<dyn:expr>) + ("تخزين البيانات وأمانها")
   A: -
   E: -
 [SettingsScreen] lib/features/settings/settings_screen.dart
@@ -475,28 +519,31 @@ nav|imperative Navigator.push (no route table)
   A: <dyn:expr>|tap -> act:StudentsProvider.addStudent()
   E: -
 [StudentDetailScreen] lib/features/students/student_detail_screen.dart
-  P: StudentsProvider, SettingsProvider, GroupsProvider, NotesProvider
+  P: StudentsProvider, GroupsProvider, SettingsProvider, NotesProvider
   W: Scaffold
-    appBar: AppBar("ملف الطالب")
-    body: Column > (<dyn:expr>) + TabBar("سجل الحضور", <dyn:expr>, <dyn:expr>, <dyn:expr>) + Expanded > TabBarView
-  A: "تعديل بيانات الطالب"|tap -> push:AddEditStudentScreen
-  A: "كشف الحساب والمالية"|tap -> push:StudentFinancialDetailsScreen
-  A: "شهادات التقدير"|tap -> push:CertificateEditorScreen
-  A: <dyn:expr>|tap -> push:PdfViewerScreen
-  A: <dyn:expr>|tap -> push:AddNoteScreen
-  E: AppErrorState(<dyn:expr>)[cond:errorMessage != null]
+    appBar: AppBar("ملف الطالب", actions: EditIconButton("تعديل البيانات"), ReportIconButton("تقرير الطالب"), PopupMenuButton("نقل لمجموعة أخرى" / "إصدار شهادة تقدير" / "أرشفة الطالب"))
+    body: Column > HeroCard(cardColor/cardBorder + Name + "{groupName}  |  {subject}" + PointsBadge + LevelChip + TonalIconButtons(Call, WhatsApp, Certificate)) + SegmentedTabBar("الحضور", "الاختبارات", "البيانات", "الملاحظات", dividerColor:transparent) + Expanded > TabBarView(AttendanceTab(3-col summary card + semantic evaluation pills), ExamsTab(clean scores without .0 + Arabic dates), InfoTab(contacts + study info + single "الماليات والاشتراك" card with "كشف الحساب الكامل"), NotesTab(Arabic 12h timestamps + FAB))
+  A: "تعديل البيانات"|tap -> push:AddEditStudentScreen
+  A: "تقرير الطالب"|tap -> push:PdfViewerScreen
+  A: "نقل لمجموعة أخرى"|tap -> dlg:AlertDialog
+  A: "إصدار شهادة تقدير"|tap -> push:CertificateEditorScreen
+  A: "أرشفة الطالب"|tap -> dlg:ConfirmationDialog
+  A: "كشف الحساب الكامل"|tap -> push:StudentFinancialDetailsScreen
+  A: "إضافة ملاحظة"|tap -> push:AddNoteScreen
+  E: AppErrorState("تعذر العثور على بيانات هذا الطالب أو تم نقله لسلة المهملات")[cond:detail == null] | "مفيش سجلات حضور للطالب لسه"[cond:attendance.isEmpty] | "لا توجد نتائج اختبارات مسجلة"[cond:examHistory.isEmpty] | "لا توجد ملاحظات مسجلة لهذا الطالب"[cond:notes.isEmpty]
 [StudentsScreen] lib/features/students/students_screen.dart
   P: StudentsProvider, GroupsProvider
-  W: Scaffold
-    appBar: AppBar("الطلاب" + "تم تحديد {ArabicNumbers.convert(_selectedStudentIds.length)} طالب")
-    body: Column > SearchBar + FilterChips + [cond:provider.errorMessage != null] AppErrorState + [cond:provider.students.isEmpty] EmptyState(<dyn:expr>) + ListView<StudentCard>
-    fab: FloatingActionButton("إضافة طالب جديد")
+  W: PopScope(exit _isSelectionMode on Back) > Scaffold
+    appBar: [cond:_isSelectionMode] AppBar("اختر الطلاب" / "تم تحديد {ArabicNumbers.convert(_selectedStudentIds.length)} طالب", actions: selectAll, bulkArchive, bulkDelete)
+    body: Column > Header("سجل الطلاب" + [cond:totalActive > 0] "{totalActive} طالب · {groupsCount} مجموعة", actions: [cond:totalActive > 0] UnboxedSortButton + UnboxedMultiSelectButton + [cond:archivedCount > 0] UnboxedArchiveButton) + [cond:!_isSelectionMode && totalActive > 0] SearchBar(single_outlined_textfield) + FilterButton + [cond:provider.errorMessage != null] AppErrorState + [cond:totalActive == 0] EmptyState("لسه مفيش طلاب متسجلين") + [cond:provider.students.isEmpty] EmptyState("مفيش نتائج مطابقة للبحث") + ListView<GroupedStudentItem>
+    fab: [cond:!_isSelectionMode && totalActive > 0] FloatingActionButton("إضافة طالب جديد")
   A: "إضافة طالب جديد"|tap -> push:AddEditStudentScreen
-  A: "ملف الطالب"|tap -> push:StudentDetailScreen
+  A: "صف الطالب"|tap -> push:StudentDetailScreen
+  A: "مراسلة واتساب"|tap -> call:ContactHelper.showContactOptions
   A: "كشف الحساب والمالية"|tap -> push:StudentFinancialDetailsScreen
-  A: <dyn:expr>|tap -> sheet:StudentsScreen#inline_1
-  A: <dyn:expr>|tap -> sheet:StudentsScreen#inline_2
-  E: AppErrorState(<dyn:expr>)[cond:provider.errorMessage != null] | EmptyState(<dyn:expr>)[cond:provider.students.isEmpty]
+  A: "أرشيف الطلاب"|tap -> sheet:StudentsScreen#inline_archive
+  A: "تصفية الطلاب حسب المجموعة"|tap -> sheet:StudentsScreen#inline_1
+  E: AppErrorState(<dyn:expr>)[cond:provider.errorMessage != null] | EmptyState("لسه مفيش طلاب متسجلين")[cond:totalActive == 0] | EmptyState("مفيش نتائج مطابقة للبحث")[cond:provider.students.isEmpty]
 ## lib/core/widgets/
 [PdfViewerScreen] lib/core/widgets/pdf_viewer_screen.dart
   P: -
@@ -509,13 +556,14 @@ nav|imperative Navigator.push (no route table)
 
 @SHEETS_DIALOGS
 [AbsenteesBottomSheet] lib/features/home/widgets/absentees_bottom_sheet.dart
-  U: AttendanceScreen, HomeStatsRow
+  U: AttendanceScreen, HomeStatsRow, HomeActiveSessionsSection
   P: SettingsProvider
-  W: Container > Column > Header("غائبون اليوم" + "غائبون: {widget.groupName}") + [cond:_loading] CircularProgressIndicator + [cond:_absentees.isEmpty] ("لا يوجد غائبون اليوم!") + ListView<AbsentStudentRow>
-  A: "إرسال واتساب"|tap -> call:ContactHelper.launchWhatsApp
-  E: EmptyState("لا يوجد غائبون اليوم!")[cond:_absentees.isEmpty]
+  W: ConstrainedBox(maxHeight: 0.76) > Container > Column(min) > DragHandle + Header("غياب النهاردة (X)" / "غياب النهاردة" / "غائبون: {widget.groupName}") + [cond:_loading] CircularProgressIndicator + [cond:_absentees.isEmpty] EmptyState + Flexible(ListView.separated<AbsentStudentRow[tonal Call 38x38, tonal "واتساب" / "تم الإرسال ✓"]>)
+  A: "واتساب"|tap -> act:_sentStudentIds.add & launch WhatsApp
+  A: "اتصال"|tap -> call:ContactHelper.makeCall
+  E: EmptyState("لسه متسجلش حضور النهاردة")[cond:!hasRecordedAttendanceToday && _absentees.isEmpty] | EmptyState("مفيش غياب النهاردة")[cond:hasRecordedAttendanceToday && _absentees.isEmpty]
 [AddWhatsAppLinkDialog] lib/features/groups/widgets/add_whatsapp_link_dialog.dart
-  U: GroupProfileScreen, HomeActiveSessionsSection, HomeTodayGroupsSection
+  U: GroupsScreen, GroupProfileScreen, HomeActiveSessionsSection, HomeTodayGroupsSection
   P: -
   W: AlertDialog > Column > (<dyn:expr>) + TextField(<dyn:expr>) + AppButton("حفظ الرابط")
   A: "حفظ الرابط"|tap -> call:onUpdated
@@ -536,18 +584,12 @@ nav|imperative Navigator.push (no route table)
 [SessionPickerBottomSheet] lib/features/attendance/widgets/session_picker_bottom_sheet.dart
   U: AttendanceScreen
   P: -
-  W: Container > Column > Header(<dyn:expr>) + (<dyn:expr>) + Row > AppButton(<dyn:expr>) + AppButton(<dyn:expr>) + AppButton(<dyn:expr>) + AppButton("الطلاب الغائبين") + AppButton("إلغاء حصة")
-  A: <dyn:expr>|tap -> call:onMarkAllPresent
-  A: <dyn:expr>|tap -> call:onMarkAllHomework
-  A: <dyn:expr>|tap -> call:onExportPdf
-  A: "الطلاب الغائبين"|tap -> call:onOpenAbsenteesSheet
-  A: "إلغاء حصة"|tap -> sheet:CancelSessionSheet
-  E: -
-[SpecialtiesBottomSheet] lib/features/onboarding/widgets/specialties_bottom_sheet.dart
-  U: AppSetupScreen, OnboardingScreen
-  P: -
-  W: Container > Column > Header(<dyn:expr>) + ListView<SpecialtyTile>
-  A: "اختيار المادة"|tap -> pop:specialty
+  W: Container > Column > Header("تحديد الحصة وإعداداتها" + "{groupName} · {ArabicDate}" + CloseButton) + Row(MonthDropdown + TonalButton("اليوم")) + HorizontalSessionsList(SessionCards with calm "مسجلة" indicator) + ToolsCard("أدوات وإعدادات الحصة" > [cond:group.isPerSession] RowAction("تحصيل الحصة") + RowAction("واتساب الغائبين" + EasternCountBadge/"لا يوجد غائبون") + RowAction("تصدير تقرير الحصة (PDF)") + RowAction("إلغاء الحصة"))
+  A: "اليوم"|tap -> setState(currentDate=today)
+  A: "تحصيل الحصة"|tap -> call:onOpenSessionPayment [cond:group.isPerSession]
+  A: "واتساب الغائبين"|tap -> call:onOpenAbsenteesSheet (disabled when absentCount==0)
+  A: "تصدير تقرير الحصة (PDF)"|tap -> call:onExportPdf
+  A: "إلغاء الحصة"|tap -> sheet:CancelSessionSheet
   E: -
 [WhatsAppQrDialog] lib/features/groups/widgets/whatsapp_qr_dialog.dart
   U: GroupProfileScreen, AddWhatsAppLinkDialog
@@ -583,20 +625,22 @@ nav|imperative Navigator.push (no route table)
 [AttendanceScreen#inline_1] lib/features/attendance/attendance_screen.dart
   U: AttendanceScreen
   P: -
-  W: AlertDialog > Column > Row(Icon + "تنبيه موعد الحصة") + ("اليوم هو ({todayName}) وهو ليس من المواعيد المجدولة لهذه المجموعة.") + TextButton(<dyn:expr>)
-  A: <dyn:expr>|tap -> pop
+  W: AlertDialog > Title(SoftAmberCircle(Icons.event_note_rounded) + "النهاردة مش ميعاد حصة") + Content("مواعيد المجموعة: {daysJoinedDot12hArabic}" + "تحب تضيف حصة إضافية النهاردة؟") + Column(FullWidth ElevatedButton("إضافة حصة النهاردة") + OutlinedButton("الذهاب لآخر حصة مجدولة"))
+  A: "إضافة حصة النهاردة"|tap -> pop
+  A: "الذهاب لآخر حصة مجدولة"|tap -> pop + call:_goToNearestScheduledDay
   E: -
 [DailyStudentFollowupCard#inline_1] lib/features/attendance/widgets/daily_student_followup_card.dart
   U: DailyStudentFollowupCard
   P: -
-  W: Container > Column > (<dyn:expr>) + (<dyn:expr>) + (<dyn:expr>)
-  A: <dyn:expr>|tap -> call:ContactHelper.launchWhatsApp
+  W: Container(softRedBorder when absent) > Column > Header(OrderBadge(ArabicNumbers) + Name + PointsPill(dimmed 0.45 when absent) + TonalIconButton("ملاحظة الحصة", 36x36) + TonalIconButton("إرسال تقرير واتساب", 36x36)) + [cond:isAbsent] AbsentRow(ToggleTile + borderless "غائب — معفى من التقييم") / [cond:!isAbsent] 4SemanticTiles("الحضور", "الواجب", "التسميع", "التفاعل")
+  A: WhatsAppButton|tap -> call:ContactHelper.openWhatsApp
   E: -
 [DailyStudentFollowupCard#inline_2] lib/features/attendance/widgets/daily_student_followup_card.dart
   U: DailyStudentFollowupCard
   P: -
-  W: AlertDialog > Column > (<dyn:expr>) + TextField(<dyn:expr>) + AppButton("حفظ الملاحظة")
-  A: "حفظ الملاحظة"|tap -> pop:note
+  W: _StudentNoteDialog(AlertDialog radius:20 theme.cardColor) > Title(PrimaryCircle(Icons.edit_note_rounded) + "ملاحظة لحصة اليوم — {studentName}") + TextField(RTL cardBorder hint:"اكتب ملاحظة خاصة بالطالب في هذه الحصة...") + Row(Expanded ElevatedButton("حفظ الملاحظة") + Expanded OutlinedButton("إلغاء"))
+  A: "حفظ الملاحظة"|tap -> call:onSetNote + pop
+  A: "إلغاء"|tap -> pop
   E: -
 [DailyStudentFollowupCard#inline_3] lib/features/attendance/widgets/daily_student_followup_card.dart
   U: DailyStudentFollowupCard
@@ -631,44 +675,54 @@ nav|imperative Navigator.push (no route table)
 [ExpensesScreen#inline_1] lib/features/finance/expenses_screen.dart
   U: ExpensesScreen
   P: FinanceProvider
-  W: AlertDialog > Form > Column > ("إضافة مصروف جديد") + TextField("بند المصروف") + TextField(<dyn:expr>) + AppButton(<dyn:expr>)
-  A: <dyn:expr>|tap -> act:FinanceProvider.addExpense()
+  W: Container(BottomSheet) > ("تسجيل مصروف" / "تعديل المصروف") + TextField("بند المصروف") + TextField("المبلغ (ج.م)", Icons.payments_outlined) + DatePresets("النهاردة", "أمس", "يوم آخر") + CategoryChips + PrimaryButton("حفظ المصروف" / "حفظ التعديلات") + [cond:amount > availableCash] AlertDialog("الرصيد المتوفر غير كافٍ", full-width stacked "متابعة الصرف بالدين" / "تعديل المبلغ")
+  A: "يوم آخر"|tap -> sys:showDatePicker(locale:ar)
+  A: "إضافة تصنيف"|tap -> dialog:ExpensesScreen#inline_2
+  A: "حفظ المصروف"|tap -> act:FinanceProvider.addExpense()
   E: -
 [ExpensesScreen#inline_2] lib/features/finance/expenses_screen.dart
   U: ExpensesScreen
   P: -
-  W: Container > Column > (<dyn:expr>) + DateRangePicker
-  A: <dyn:expr>|tap -> pop
+  W: AlertDialog("إضافة تصنيف جديد") > TextField("اسم التصنيف...") + Row > Expanded("إضافة التصنيف") + Expanded("إلغاء")
+  A: "إضافة التصنيف"|tap -> act:_saveCustomCategory() -> pop
   E: -
 [FinanceScreen#inline_1] lib/features/finance/finance_screen.dart
   U: FinanceScreen
-  P: -
-  W: Container > Column > (<dyn:expr>) + (<dyn:expr>) + ("إضافة مصروف") + (<dyn:expr>)
-  A: <dyn:expr>|tap -> push:PaymentHistoryScreen
-  E: -
+  P: FinanceProvider
+  W: Container(BottomSheet _QuickPaySearchSheet) > Header(Icons.payments_outlined + "سداد سريع لاشتراك طالب") + SearchField + ListView<StudentTile(emoji-free "معفى"/"لا توجد حصص"/"رصيد مقدم"/"مسدد"/"سداد {amount}" | "سداد الشهر ({amount})" + [cond:per_session] "متبقي الشهر" + grouped currency)>
+  A: StudentTile|tap -> dialog:_openQuickPayDialog("تأكيد السداد" + PaymentMethodSelector)
+  E: EmptyState("لا يوجد طلاب مطابقين للبحث")
 [FinanceScreen#inline_2] lib/features/finance/finance_screen.dart
   U: FinanceScreen
   P: -
   W: AlertDialog > Column > (<dyn:expr>) + DateRangePicker + AppButton("عرض التقرير")
   A: "عرض التقرير"|tap -> pop
   E: -
+[SessionPaymentScreen#inline_1] lib/features/finance/session_payment_screen.dart
+  U: SessionPaymentScreen
+  P: FinanceProvider
+  W: AlertDialog("تعديل مبلغ الحصة" / "دفع مخصص / جزئي للحصة") > TextFormField("المبلغ المدفوع لهذه الحصة") + TextButton("إلغاء") + FilledButton("حفظ المبلغ")
+  A: "حفظ المبلغ"|tap -> act:_recordSessionPaymentAmount()
+  E: -
 [StudentFinancialDetailsScreen#inline_1] lib/features/finance/student_financial_details_screen.dart
   U: StudentFinancialDetailsScreen
   P: FinanceProvider
-  W: AlertDialog > Form > Column > (<dyn:expr>) + TextField("المبلغ المدفوع") + AppButton("تأكيد السداد")
-  A: "تأكيد السداد"|tap -> act:FinanceProvider.addTransaction()
+  W: AlertDialog("تسجيل دفعة للطالب") > SingleChildScrollView > Column > (StudentName + WarmMonthSelector(outward RTL chevrons) + TextField("المبلغ المدفوع (ج.م)", Icons.payments_outlined) + PaymentMethodSelector("نقداً"/"فودافون كاش"/"إنستاباي"/"تحويل بنكي") + DateContainer("تاريخ الدفع: {arabicDate}") + NoteField) + Row > Expanded("حفظ وتأكيد الدفعة") + Expanded("إلغاء")
+  A: "تاريخ الدفع"|tap -> sys:showDatePicker(locale:ar)
+  A: "حفظ وتأكيد الدفعة"|tap -> act:FinanceProvider.setPaymentExact(paymentMethod)
   E: -
 [StudentFinancialDetailsScreen#inline_2] lib/features/finance/student_financial_details_screen.dart
   U: StudentFinancialDetailsScreen
   P: FinanceProvider
-  W: AlertDialog > Column > (<dyn:expr>) + TextField("قيمة الخصم") + AppButton(<dyn:expr>)
-  A: <dyn:expr>|tap -> act:FinanceProvider.addTransaction()
+  W: AlertDialog("تسوية كامل الرصيد") > Text("هل تريد تسجيل سداد كامل الرصيد المتبقي بقيمة {amount}...") + TextButton("إلغاء") + ElevatedButton("تأكيد السداد")
+  A: "تأكيد السداد"|tap -> act:FinanceProvider.setPaymentExact(_remaining)
   E: -
 [SubscriptionsScreen#inline_1] lib/features/finance/subscriptions_screen.dart
   U: SubscriptionsScreen
   P: FinanceProvider
-  W: AlertDialog > Column > (<dyn:expr>) + TextField("المبلغ") + AppButton(<dyn:expr>)
-  A: <dyn:expr>|tap -> act:FinanceProvider.addTransaction()
+  W: AlertDialog("تحديد سداد اشتراك الطالب" | "سداد رصيد الشهر للطالب") > Column > (StudentHeader("إعفاء" / grouped discount) + GroupedDueAndPaid + DateRow + TextField("المبلغ المراد سداده (ج.م)") + QuickPresets("كامل"|"كامل الشهر", "النصف") + PaymentMethodSelector) + TextButton("إلغاء السداد") + ElevatedButton("تأكيد السداد")
+  A: "تأكيد السداد"|tap -> act:FinanceProvider.setPaymentExact(paymentMethod)
+  A: "إلغاء السداد"|tap -> act:FinanceProvider.setPaymentExact(0)
   E: -
 [AddEditGroupScreen#inline_1] lib/features/groups/add_edit_group_screen.dart
   U: AddEditGroupScreen
@@ -691,8 +745,9 @@ nav|imperative Navigator.push (no route table)
 [GroupsScreen#inline_1] lib/features/groups/groups_screen.dart
   U: GroupsScreen
   P: -
-  W: Container > Column > (<dyn:expr>) + RadioListTile + AppButton("تطبيق")
-  A: "تطبيق"|tap -> pop
+  W: Container > Column > Header("تصفية نوع المجموعات") + [cond:_selectedFilter != 'الكل'] TextButton("إعادة تعيين") + ListView<FilterOption(Icon + Label + [cond:count > 0] Badge(Count) + [cond:isSelected] CheckIcon)>
+  A: "إعادة تعيين"|tap -> act:setState(_selectedFilter='الكل') -> pop
+  A: "{label}"|tap -> act:setState(_selectedFilter=label) -> pop
   E: -
 [GroupProfileScreen#inline_1] lib/features/groups/group_profile_screen.dart
   U: GroupProfileScreen
@@ -718,12 +773,13 @@ nav|imperative Navigator.push (no route table)
   W: Container > Column > (<dyn:expr>) + DateRangePicker + AppButton("تطبيق")
   A: "تطبيق"|tap -> pop
   E: -
-[HomeStatsRow#inline_1] lib/features/home/widgets/home_stats_row.dart
-  U: HomeStatsRow
+[HomeQuickNoteSheet] lib/features/home/widgets/home_quick_note_sheet.dart
+  U: HomeScreen
   P: HomeProvider
-  W: Container > Column > Header(<dyn:expr>) + TextField(<dyn:expr>) + Row > AppButton("حفظ الملاحظة") + AppButton(<dyn:expr>)
+  W: Container > Column > DragHandle + Header("ملاحظة النهاردة" + "بتتحفظ في الدفتر بتاريخ اليوم" + TextButton("الدفتر")) + TextField(cardAlt, 1.5px cardBorder) + Row > TextButton("مسح") + AppButton("حفظ الملاحظة")
   A: "حفظ الملاحظة"|tap -> act:HomeProvider.saveTodayNote()
-  A: <dyn:expr>|tap -> act:HomeProvider.clearTodayNote()
+  A: "مسح"|tap -> act:HomeProvider.saveTodayNote('')
+  A: "الدفتر"|tap -> push:NotesScreen
   E: -
 [NotesScreen#inline_1] lib/features/notes/notes_screen.dart
   U: NotesScreen
@@ -776,11 +832,10 @@ nav|imperative Navigator.push (no route table)
   E: -
 [ScheduleScreen#inline_1] lib/features/schedule/schedule_screen.dart
   U: ScheduleScreen
-  P: -
-  W: Container > Column > (<dyn:expr>) + (<dyn:expr>) + ("بروفايل المجموعة") + ("إلغاء هذه الحصة")
-  A: <dyn:expr>|tap -> push:AttendanceScreen
-  A: "بروفايل المجموعة"|tap -> push:GroupProfileScreen
-  A: "إلغاء هذه الحصة"|tap -> sheet:CancelSessionSheet
+  P: GroupsProvider
+  W: ConstrainedBox(maxHeight:0.72) > Padding > Column > DragHandle(cardBorder) + Header(Icon(Icons.tune_rounded) + "تصفية جدول المجموعات" + CloseButton) + TonalListTile("كل المجموعات") + Divider(cardBorder) + ListView.separated(borderless group tiles with soft primary selection tint & Divider separators)
+  A: "كل المجموعات"|tap -> act:setState(_selectedGroupId=null) & pop
+  A: <group_tile>|tap -> act:setState(_selectedGroupId=g.id) & pop
   E: -
 [SettingsScreen#inline_1] lib/features/settings/settings_screen.dart
   U: SettingsScreen
@@ -826,18 +881,17 @@ nav|imperative Navigator.push (no route table)
   E: -
 [StudentsScreen#inline_1] lib/features/students/students_screen.dart
   U: StudentsScreen
-  P: -
-  W: Container > Column > (<dyn:expr>) + FilterChips + AppButton("تطبيق")
-  A: "تطبيق"|tap -> pop
+  P: StudentsProvider, GroupsProvider
+  W: Container > Column > Header("تصفية الطلاب حسب المجموعة") + ListView<_buildGroupFilterOption>
+  A: "عرض الكل"|tap -> act:StudentsProvider.setGroupFilter(null)
+  A: "تحديد المجموعة"|tap -> act:StudentsProvider.setGroupFilter(id)
   E: -
-[StudentsScreen#inline_2] lib/features/students/students_screen.dart
+[StudentsScreen#inline_archive] lib/features/students/students_screen.dart
   U: StudentsScreen
-  P: StudentsProvider
-  W: Container > Column > (<dyn:expr>) + (<dyn:expr>) + ("كشف الحساب والمالية") + ("مراسلة واتساب") + ("حذف الطالب")
-  A: <dyn:expr>|tap -> push:StudentDetailScreen
-  A: "كشف الحساب والمالية"|tap -> push:StudentFinancialDetailsScreen
-  A: "حذف الطالب"|tap -> act:StudentsProvider.deleteStudent()
-  E: -
+  P: StudentsProvider, GroupsProvider
+  W: Container > ConstrainedBox > Column > Header("أرشيف الطلاب") + [cond:empty] ("الأرشيف فاضي") + ListView<ListTile>
+  A: "استرجاع"|tap -> act:StudentsProvider.unarchiveStudent(id)
+  E: EmptyState("الأرشيف فاضي")[cond:list.isEmpty]
 sys|showDatePicker|AddEditExamScreen|selects exam date
 sys|showDatePicker|ExamsScreen|selects exam date filter
 sys|showDatePicker|ExpensesScreen|selects expense date
@@ -857,10 +911,11 @@ DailyStudentFollowupCard|lib/features/attendance/widgets/daily_student_followup_
 HomeActiveSessionsSection|lib/features/home/widgets/home_active_sessions_section.dart|used_in:HomeScreen
 HomeHeaderSection|lib/features/home/widgets/home_header_section.dart|used_in:HomeScreen
 HomeLiveClockWidget|lib/features/home/widgets/home_live_clock.dart|used_in:HomeHeaderSection
-HomeQuickNoteWidget|lib/features/home/widgets/home_stats_row.dart|used_in:HomeStatsRow
+HomeQuickNoteSheet|lib/features/home/widgets/home_quick_note_sheet.dart|used_in:HomeScreen
 HomeStatsRow|lib/features/home/widgets/home_stats_row.dart|used_in:HomeHeaderSection
 HomeTodayGroupsSection|lib/features/home/widgets/home_today_groups_section.dart|used_in:HomeScreen
 MainShell|lib/features/shell/main_shell.dart|used_in:TeacherAssistantApp,SplashScreen,LockScreen,OnboardingScreen,AppSetupScreen
 OnboardingPatternBackground|lib/features/onboarding/widgets/onboarding_pattern_background.dart|used_in:OnboardingScreen
+PaymentMethodSelector|lib/features/finance/widgets/payment_method_selector.dart|used_in:SubscriptionsScreen,StudentFinancialDetailsScreen,FinanceScreen,PaymentHistoryScreen
 PxErrorCard|lib/features/pdf_exam/pdf_exam_ui.dart|used_in:PdfExamWizardScreen,PdfExamsListScreen
 TeacherAssistantApp|lib/app.dart|used_in:main()

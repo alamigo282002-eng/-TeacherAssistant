@@ -1,0 +1,31 @@
+@AGENTS.md
+
+# .cursorrules — Tutorly
+
+اقرأ `AGENTS.md` أولًا (الملف الملزم). إضافات خاصة بـ Cursor:
+
+## السياق
+
+- المشروع: Flutter/Dart، عربي RTL، Offline-First، Provider + Repository + SQLite.
+- ابدأ القراءة من: `lib/app.dart`, `lib/data/database/database_helper.dart`, `lib/features/shell/main_shell.dart`.
+- التوثيق: `docs/ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md`, `docs/SCREENS.md`, `docs/CONVENTIONS.md`, `DESIGN_SYSTEM.md`, `docs/KNOWN-ISSUES.md`.
+- المهمة الحالية: `CURRENT_TASK.md`.
+
+## قواعد إلزامية
+
+1. لا SQL في الشاشات. استخدم Provider/Repository.
+2. التطبيق Offline-First بالكامل عبر SQLite؛ لا تجعل أي كتابة محلية تعتمد على الشبكة.
+3. لا مفاتيح/أسرار في الكود.
+4. أي تغيير في DB: migration آمن + فهرس + تحديث `docs/DATABASE_SCHEMA.md`.
+5. أي شاشة جديدة: RTL + dark mode + حالة فراغ/خطأ + dispose صحيح.
+6. لا تحذف ملفًا/مكتبة قبل grep شامل؛ إن لم تتأكد اكتب «محتاج تحقق».
+7. الملفات المولّدة و`build/` و`.dart_tool/` ممنوع تعديلها.
+
+## التحقق
+
+```bash
+C:\flutter\bin\flutter.bat analyze
+C:\flutter\bin\flutter.bat test
+```
+
+Flutter غير موجود في PATH افتراضيًا على هذا الجهاز (استخدم `.bat` في Windows PowerShell).

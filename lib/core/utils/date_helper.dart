@@ -70,12 +70,16 @@ class AppDateUtils {
 
   /// Arabic month name
   static String arabicMonth(int month) => _arabicMonths[month - 1];
+  static String arabicMonthName(int month) => arabicMonth(month);
 
   /// Returns today's Arabic day name
   static String todayArabicDayName() => arabicDayName(DateTime.now());
 
   /// Format date as yyyy-MM-dd for DB storage
   static String toDbDate(DateTime dt) => DateFormat('yyyy-MM-dd').format(dt);
+
+  /// Format date as yyyy/MM/dd for display
+  static String formatDate(DateTime dt) => DateFormat('yyyy/MM/dd').format(dt);
 
   /// Parse yyyy-MM-dd from DB
   static DateTime fromDbDate(String s) => DateTime.parse(s);
@@ -124,7 +128,7 @@ class AppDateUtils {
 
   /// Format countdown: "45 دقيقة" or "2 ساعة 15 دقيقة"
   static String formatCountdown(int minutes) {
-    if (minutes <= 0) return 'جارية الآن 🟢';
+    if (minutes <= 0) return 'جارية الآن';
     if (minutes < 60) return '$minutes دقيقة';
     final h = minutes ~/ 60;
     final m = minutes % 60;
@@ -132,8 +136,8 @@ class AppDateUtils {
     return '$h ساعة $m دقيقة';
   }
 
-  /// Check if a session on a given weekday and time is currently running (or within a ±45 min window)
-  static bool isSessionCurrentlyRunning(int weekday, String time, {int durationMinutes = 90}) {
+  /// Check if a session on a given weekday and time is currently running (or within a window)
+  static bool isSessionCurrentlyRunning(int weekday, String time, {int durationMinutes = 60}) {
     final now = DateTime.now();
     if (now.weekday != weekday) return false;
     final parts = time.split(':');
@@ -142,7 +146,21 @@ class AppDateUtils {
     final m = int.tryParse(parts[1]) ?? 0;
     final start = DateTime(now.year, now.month, now.day, h, m);
     final end = start.add(Duration(minutes: durationMinutes));
-    // Window: from 10 mins before start to session end
-    return now.isAfter(start.subtract(const Duration(minutes: 10))) && now.isBefore(end);
+    return now.isAfter(start.subtract(const Duration(minutes: 5))) && now.isBefore(end);
+  }
+
+  /// Calculate elapsed minutes since session start time on today's weekday
+  static int elapsedSessionMinutes(int weekday, String time, {int durationMinutes = 60}) {
+    final now = DateTime.now();
+    if (now.weekday != weekday) return 0;
+    final parts = time.split(':');
+    if (parts.length < 2) return 0;
+    final h = int.tryParse(parts[0]) ?? 0;
+    final m = int.tryParse(parts[1]) ?? 0;
+    final start = DateTime(now.year, now.month, now.day, h, m);
+    if (now.isBefore(start)) return 0;
+    final elapsed = now.difference(start).inMinutes;
+    return elapsed.clamp(0, durationMinutes);
   }
 }
+

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
+import 'app_scale_button.dart';
 
 class AppButton extends StatelessWidget {
   final String label;
@@ -26,33 +28,65 @@ class AppButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final defaultPrimary = isDark ? AppColors.darkPrimary : AppColors.primary;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final defaultPrimary = theme.primaryColor;
     final effectiveColor = color ?? (danger ? (isDark ? AppColors.darkRed : AppColors.error) : defaultPrimary);
-    final textColor = danger ? Colors.white : (color != null ? Colors.white : (isDark ? AppColors.darkBg : Colors.white));
-
-    final child = loading
-        ? SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: outlined ? effectiveColor : textColor,
-            ),
-          )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 18),
-                const SizedBox(width: 8),
-              ],
-              Text(label),
-            ],
-          );
-
+    final Color textColor;
     if (outlined) {
-      return SizedBox(
+      textColor = effectiveColor;
+    } else if (danger) {
+      textColor = Colors.white;
+    } else if (color != null) {
+      // Automatic high contrast calculation: on light green / bright colors, use dark black/pine ink
+      textColor = (color!.computeLuminance() > 0.30) ? const Color(0xFF02120B) : Colors.white;
+    } else {
+      textColor = theme.colorScheme.onPrimary;
+    }
+
+    final child = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, anim) {
+        return ScaleTransition(
+          scale: anim,
+          child: FadeTransition(opacity: anim, child: child),
+        );
+      },
+      child: loading
+          ? SizedBox(
+              key: const ValueKey('button_loading'),
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: textColor,
+              ),
+            )
+          : Row(
+              key: const ValueKey('button_content'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 18, color: textColor),
+                  const SizedBox(width: 8),
+                ],
+                Text(
+                  label,
+                  style: GoogleFonts.alexandria(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: textColor,
+                  ),
+                ),
+              ],
+            ),
+    );
+
+    final Widget buttonWidget;
+    if (outlined) {
+      buttonWidget = SizedBox(
         width: width,
         child: OutlinedButton(
           onPressed: loading ? null : onPressed,
@@ -61,26 +95,42 @@ class AppButton extends StatelessWidget {
             side: BorderSide(color: effectiveColor),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            textStyle: GoogleFonts.tajawal(fontSize: 15, fontWeight: FontWeight.bold),
+            textStyle: GoogleFonts.alexandria(fontSize: 15, fontWeight: FontWeight.bold),
+          ),
+          child: child,
+        ),
+      );
+    } else {
+      buttonWidget = SizedBox(
+        width: width,
+        child: ElevatedButton(
+          onPressed: loading ? null : onPressed,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: effectiveColor,
+            foregroundColor: textColor,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            textStyle: GoogleFonts.alexandria(fontSize: 15, fontWeight: FontWeight.bold),
+            disabledBackgroundColor: effectiveColor.withValues(alpha: 0.5),
           ),
           child: child,
         ),
       );
     }
 
-    return SizedBox(
-      width: width,
-      child: ElevatedButton(
-        onPressed: loading ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: effectiveColor,
-          foregroundColor: textColor,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          textStyle: GoogleFonts.tajawal(fontSize: 15, fontWeight: FontWeight.bold),
-          disabledBackgroundColor: effectiveColor.withValues(alpha: 0.5),
-        ),
-        child: child,
+    if (onPressed == null || loading) {
+      return buttonWidget;
+    }
+
+    return AppScaleButton(
+      scaleDown: 0.96,
+      enableHaptics: false,
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onPressed?.call();
+      },
+      child: IgnorePointer(
+        child: buttonWidget,
       ),
     );
   }

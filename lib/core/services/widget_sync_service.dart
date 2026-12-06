@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/arabic_numbers.dart';
+import 'background_optimization_service.dart';
 
 /// خدمة مزامنة بيانات ودجت سطح المكتب والشاشة الرئيسية لنظام أندرويد
 class WidgetSyncService {
@@ -22,12 +23,15 @@ class WidgetSyncService {
         'widget_next_time',
         nextGroupTime != null && nextGroupTime.isNotEmpty
             ? ArabicNumbers.convert(nextGroupTime)
-            : 'جاهز للتحضير',
+            : 'جاهز لرصد الحضور',
       );
       await prefs.setString(
         'widget_today_count',
         ArabicNumbers.convert(todayGroupsCount),
       );
+
+      // Notify Android AppWidget to refresh immediately
+      await BackgroundOptimizationService.updateWidget();
     } catch (_) {}
   }
 }

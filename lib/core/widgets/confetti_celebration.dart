@@ -8,15 +8,7 @@ class ConfettiCelebrationOverlay extends StatefulWidget {
   const ConfettiCelebrationOverlay({super.key, this.onFinished});
 
   static void show(BuildContext context) {
-    late final OverlayEntry entry;
-    entry = OverlayEntry(
-      builder: (ctx) => ConfettiCelebrationOverlay(
-        onFinished: () {
-          entry.remove();
-        },
-      ),
-    );
-    Overlay.of(context).insert(entry);
+    // Disabled celebration effect completely
   }
 
   @override

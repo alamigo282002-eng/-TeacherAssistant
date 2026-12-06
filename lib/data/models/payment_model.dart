@@ -1,4 +1,5 @@
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/finance_calculator.dart';
 
 class PaymentModel {
   final String id;
@@ -78,4 +79,6 @@ class PaymentModel {
   bool get isPaid => type == PaymentType.full;
   bool get isPartial => type == PaymentType.partial;
   bool get isUnpaid => type == PaymentType.unpaid;
+  double get amountPaid => amount;
+  double get remaining => FinanceCalculator.calculateRemaining(totalDue, amount);
 }

@@ -1,20 +1,25 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/finance_pdf_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../core/utils/date_helper.dart';
-import '../../core/utils/validators.dart';
+import '../../core/utils/finance_calculator.dart';
+import '../../core/widgets/app_scale_button.dart';
+import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/pdf_viewer_screen.dart';
-import '../../core/widgets/shared_widgets.dart';
-import '../settings/settings_provider.dart';
-import 'discounts_list_screen.dart';
+import '../../data/models/student_model.dart';
+import 'expenses_screen.dart';
 import 'finance_provider.dart';
+import 'payment_history_screen.dart';
+import 'subscriptions_screen.dart';
+import 'widgets/payment_method_selector.dart';
 
 class FinanceScreen extends StatefulWidget {
   const FinanceScreen({super.key});
@@ -25,10 +30,6 @@ class FinanceScreen extends StatefulWidget {
 
 class _FinanceScreenState extends State<FinanceScreen>
     with AutomaticKeepAliveClientMixin {
-  final Set<String> _expandedGroups = {};
-  String _selectedTab = 'all'; // 'all', 'unpaid', 'paid', 'discounts'
-  String _searchQuery = '';
-  final TextEditingController _searchController = TextEditingController();
   bool _exporting = false;
 
   @override
@@ -43,974 +44,6 @@ class _FinanceScreenState extends State<FinanceScreen>
     });
   }
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final provider = context.watch<FinanceProvider>();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    // Filter summaries based on tab and search
-    final summaries = _getFilteredSummaries(provider);
-
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(
-          'المالية والاشتراكات 💰',
-          style: GoogleFonts.changa(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          // Export PDF
-          IconButton(
-            icon: _exporting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                  )
-                : const Icon(Icons.picture_as_pdf_rounded, color: Colors.white),
-            tooltip: 'تصدير PDF ومشاركة',
-            onPressed: _exporting ? null : () => _exportToPdf(provider),
-          ),
-          // Discounts Screen
-          IconButton(
-            icon: const Icon(Icons.discount_outlined, color: Colors.white),
-            tooltip: 'الخصومات والإعفاءات',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const DiscountsListScreen()),
-              );
-            },
-          ),
-        ],
-      ),
-      body: provider.loading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-          : RefreshIndicator(
-              onRefresh: () => provider.loadForMonth(provider.month, provider.year),
-              color: AppColors.primary,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
-                children: [
-                  // 1. Month Selector Bar
-                  _buildMonthSelector(provider, isDark),
-                  const SizedBox(height: 14),
-
-                  // 2. Summary Card with Gradient & Progress
-                  _buildSummaryCard(provider, isDark),
-                  const SizedBox(height: 14),
-
-                  // 3. Search Bar
-                  _buildSearchBar(isDark),
-                  const SizedBox(height: 10),
-
-                  // 4. Filter Tabs Row (الكل / متأخرون / مسددون / خصومات)
-                  _buildFilterTabs(provider, isDark),
-                  const SizedBox(height: 14),
-
-                  // 5. Group Cards or Filtered List
-                  if (summaries.isEmpty)
-                    _buildEmptyFilterState(isDark)
-                  else
-                    ...summaries.map((s) => _buildGroupCard(s, provider, isDark)),
-                ],
-              ),
-            ),
-    );
-  }
-
-  List<GroupPaymentSummary> _getFilteredSummaries(FinanceProvider provider) {
-    final query = _searchQuery.trim().toLowerCase();
-
-    return provider.summaries.map((summary) {
-      var filteredStatuses = summary.studentStatuses;
-
-      // Filter by tab
-      if (_selectedTab == 'unpaid') {
-        filteredStatuses = filteredStatuses
-            .where((s) => s.paymentType != PaymentType.full && !s.student.isExempt)
-            .toList();
-      } else if (_selectedTab == 'paid') {
-        filteredStatuses = filteredStatuses
-            .where((s) => s.paymentType == PaymentType.full || s.student.isExempt)
-            .toList();
-      } else if (_selectedTab == 'discounts') {
-        filteredStatuses = filteredStatuses
-            .where((s) => s.student.hasDiscount || s.student.isExempt)
-            .toList();
-      }
-
-      // Filter by search query
-      if (query.isNotEmpty) {
-        filteredStatuses = filteredStatuses.where((s) {
-          final nameMatch = s.student.name.toLowerCase().contains(query);
-          final phoneMatch = s.student.phone.contains(query) || s.student.parentPhone.contains(query);
-          final groupMatch = summary.groupName.toLowerCase().contains(query);
-          return nameMatch || phoneMatch || groupMatch;
-        }).toList();
-      }
-
-      return GroupPaymentSummary(
-        groupId: summary.groupId,
-        groupName: summary.groupName,
-        paymentMode: summary.paymentMode,
-        monthlyPrice: summary.monthlyPrice,
-        sessionPrice: summary.sessionPrice,
-        studentStatuses: filteredStatuses,
-      );
-    }).where((s) => s.studentStatuses.isNotEmpty || (_selectedTab == 'all' && query.isEmpty)).toList();
-  }
-
-  Widget _buildMonthSelector(FinanceProvider provider, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_forward_ios_rounded, size: 18, color: AppColors.primary),
-            tooltip: 'الشهر السابق',
-            onPressed: provider.prevMonth,
-          ),
-          Row(
-            children: [
-              const Icon(Icons.calendar_month_rounded, size: 20, color: AppColors.primary),
-              const SizedBox(width: 8),
-              Text(
-                '${AppDateUtils.arabicMonth(provider.month)} ${ArabicNumbers.convert(provider.year)}',
-                style: GoogleFonts.changa(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? AppColors.darkText : AppColors.ink,
-                ),
-              ),
-            ],
-          ),
-          IconButton(
-            icon: const Icon(Icons.arrow_back_ios_rounded, size: 18, color: AppColors.primary),
-            tooltip: 'الشهر التالي',
-            onPressed: () {
-              final now = DateTime.now();
-              if (provider.year < now.year ||
-                  (provider.year == now.year && provider.month < now.month + 1)) {
-                provider.nextMonth();
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryCard(FinanceProvider provider, bool isDark) {
-    final rate = provider.overallRate;
-    final percent = (rate * 100).round();
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? const [Color(0xFF064E3B), Color(0xFF065F46), Color(0xFF047857)]
-              : const [Color(0xFF0F766E), Color(0xFF115E59), Color(0xFF134E4A)],
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: const Color(0xFF34D399).withValues(alpha: 0.3),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F766E).withValues(alpha: 0.4),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          // 3 Metric Boxes with High Contrast & Clear Text
-          Row(
-            children: [
-              Expanded(
-                child: _buildSummaryBox(
-                  title: 'المتوقع',
-                  amount: provider.totalExpected,
-                  textColor: Colors.white,
-                  bgColor: Colors.white.withValues(alpha: 0.15),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildSummaryBox(
-                  title: 'المحصّل',
-                  amount: provider.totalCollected,
-                  textColor: const Color(0xFF6EE7B7),
-                  bgColor: const Color(0xFF064E3B).withValues(alpha: 0.7),
-                  borderColor: const Color(0xFF34D399).withValues(alpha: 0.4),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildSummaryBox(
-                  title: 'المتبقي',
-                  amount: provider.totalRemaining,
-                  textColor: const Color(0xFFFCA5A5),
-                  bgColor: const Color(0xFF7F1D1D).withValues(alpha: 0.45),
-                  borderColor: const Color(0xFFF87171).withValues(alpha: 0.3),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Progress Bar with Vibrant Color
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(
-              value: rate.clamp(0.0, 1.0),
-              backgroundColor: Colors.black38,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                rate >= 1.0 ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
-              ),
-              minHeight: 10,
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'نسبة التحصيل: ${ArabicNumbers.convert(percent)}٪',
-                  style: GoogleFonts.changa(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              Text(
-                percent >= 100
-                    ? '🎉 اكتمل التحصيل بالكامل'
-                    : 'متبقي: ${ArabicNumbers.formatCurrency(provider.totalRemaining)}',
-                style: GoogleFonts.tajawal(
-                  color: Colors.white,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryBox({
-    required String title,
-    required double amount,
-    required Color textColor,
-    required Color bgColor,
-    Color? borderColor,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: borderColor ?? Colors.white.withValues(alpha: 0.15),
-          width: 1,
-        ),
-      ),
-      child: Column(
-        children: [
-          Text(
-            title,
-            style: GoogleFonts.tajawal(
-              color: Colors.white.withValues(alpha: 0.9),
-              fontSize: 12.5,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            ArabicNumbers.formatCurrency(amount),
-            style: GoogleFonts.changa(
-              color: textColor,
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSearchBar(bool isDark) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
-      ),
-      child: TextField(
-        controller: _searchController,
-        textDirection: TextDirection.rtl,
-        style: GoogleFonts.tajawal(fontSize: 13.5, fontWeight: FontWeight.w600),
-        decoration: InputDecoration(
-          hintText: 'ابحث باسم الطالب أو رقم الهاتف أو المجموعة...',
-          hintStyle: GoogleFonts.tajawal(fontSize: 12.5, color: AppColors.muted),
-          prefixIcon: const Icon(Icons.search_rounded, color: AppColors.muted, size: 20),
-          suffixIcon: _searchQuery.isNotEmpty
-              ? IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.muted),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _searchQuery = '');
-                  },
-                )
-              : null,
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        ),
-        onChanged: (val) {
-          setState(() => _searchQuery = val.trim().toLowerCase());
-        },
-      ),
-    );
-  }
-
-  Widget _buildFilterTabs(FinanceProvider provider, bool isDark) {
-    final summaries = provider.summaries;
-    int unpaidCount = 0;
-    int paidCount = 0;
-    int discountsCount = 0;
-
-    for (final summary in summaries) {
-      for (final s in summary.studentStatuses) {
-        if (s.paymentType == PaymentType.unpaid || s.paymentType == PaymentType.partial) {
-          unpaidCount++;
-        } else if (s.paymentType == PaymentType.full || s.student.isExempt) {
-          paidCount++;
-        }
-        if (s.student.hasDiscount || s.student.isExempt) {
-          discountsCount++;
-        }
-      }
-    }
-
-    final tabs = [
-      {'key': 'all', 'label': 'الكل', 'icon': Icons.groups_rounded, 'count': null, 'color': AppColors.primary},
-      {'key': 'unpaid', 'label': 'غير مسدد', 'icon': Icons.error_outline_rounded, 'count': unpaidCount, 'color': AppColors.red},
-      {'key': 'paid', 'label': 'مسدد', 'icon': Icons.check_circle_outline_rounded, 'count': paidCount, 'color': AppColors.green},
-      {'key': 'discounts', 'label': 'خصومات وإعفاءات', 'icon': Icons.percent_rounded, 'count': discountsCount, 'color': AppColors.orange},
-    ];
-
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: tabs.map((t) {
-          final isSelected = _selectedTab == t['key'];
-          final count = t['count'] as int?;
-          final color = t['color'] as Color;
-
-          return Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: InkWell(
-              onTap: () {
-                setState(() => _selectedTab = t['key'] as String);
-              },
-              borderRadius: BorderRadius.circular(12),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? color
-                      : (Theme.of(context).cardColor),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isSelected
-                        ? color
-                        : (isDark ? AppColors.darkBorder : AppColors.border),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      t['icon'] as IconData,
-                      size: 16,
-                      color: isSelected ? Colors.white : (isDark ? AppColors.darkMuted : AppColors.muted),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      t['label'] as String,
-                      style: GoogleFonts.tajawal(
-                        fontSize: 12.5,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                        color: isSelected ? Colors.white : (isDark ? AppColors.darkText : AppColors.ink),
-                      ),
-                    ),
-                    if (count != null && count > 0) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: isSelected ? Colors.white24 : color.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          ArabicNumbers.convert(count),
-                          style: GoogleFonts.changa(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isSelected ? Colors.white : color,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildGroupCard(
-    GroupPaymentSummary summary,
-    FinanceProvider provider,
-    bool isDark,
-  ) {
-    final isExpanded = _expandedGroups.contains(summary.groupId) || _selectedTab != 'all' || _searchQuery.isNotEmpty;
-    // Always use the group summary from provider to calculate true group rate & counts
-    final realGroup = provider.summaries.where((s) => s.groupId == summary.groupId).firstOrNull ?? summary;
-    final rate = realGroup.collectionRate;
-    final percent = (rate * 100).round();
-    final paidCount = realGroup.paidCount;
-    final unpaidCount = realGroup.unpaidCount;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: rate >= 1.0
-              ? (isDark ? const Color(0xFF065F46) : const Color(0xFFA7F3D0))
-              : (isDark ? AppColors.darkBorder : AppColors.border),
-          width: rate >= 1.0 ? 1.5 : 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          // Header Card
-          InkWell(
-            onTap: () {
-              setState(() {
-                if (_expandedGroups.contains(summary.groupId)) {
-                  _expandedGroups.remove(summary.groupId);
-                } else {
-                  _expandedGroups.add(summary.groupId);
-                }
-              });
-            },
-            borderRadius: BorderRadius.circular(18),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 20,
-                        backgroundColor: (rate >= 1.0 ? AppColors.green : AppColors.primary).withValues(alpha: 0.14),
-                        child: Text(
-                          summary.groupName.isNotEmpty ? summary.groupName[0] : 'م',
-                          style: GoogleFonts.changa(
-                            fontWeight: FontWeight.bold,
-                            color: rate >= 1.0 ? AppColors.green : AppColors.primary,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              summary.groupName,
-                              style: GoogleFonts.changa(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                                color: isDark ? AppColors.darkText : AppColors.ink,
-                              ),
-                            ),
-                            Text(
-                              summary.paymentMode == 'per_session'
-                                  ? '${ArabicNumbers.convert(summary.sessionPrice.toInt())} ج.م / حصة · ${ArabicNumbers.formatStudentsCount(realGroup.totalCount)}'
-                                  : '${ArabicNumbers.convert(summary.monthlyPrice.toInt())} ج.م / شهر · ${ArabicNumbers.formatStudentsCount(realGroup.totalCount)}',
-                              style: GoogleFonts.tajawal(
-                                fontSize: 11.5,
-                                color: isDark ? AppColors.darkMuted : AppColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Prominent Collection Rate Badge & Money Sum
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: rate >= 1.0
-                                  ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                                  : (rate >= 0.5 ? const Color(0xFFF59E0B).withValues(alpha: 0.15) : const Color(0xFFEF4444).withValues(alpha: 0.15)),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: rate >= 1.0
-                                    ? const Color(0xFF10B981)
-                                    : (rate >= 0.5 ? const Color(0xFFF59E0B) : const Color(0xFFEF4444)),
-                                width: 1.1,
-                              ),
-                            ),
-                            child: Text(
-                              'نسبة التحصيل: ${ArabicNumbers.convert(percent)}٪',
-                              style: GoogleFonts.changa(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.bold,
-                                color: rate >= 1.0
-                                    ? const Color(0xFF059669)
-                                    : (rate >= 0.5 ? const Color(0xFFD97706) : const Color(0xFFDC2626)),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${ArabicNumbers.convert(realGroup.collected.toInt())} / ${ArabicNumbers.convert(realGroup.expected.toInt())} ج.م',
-                            style: GoogleFonts.tajawal(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: isDark ? AppColors.darkMuted : AppColors.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                        color: AppColors.primary,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Enhanced Progress Bar
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: rate.clamp(0.0, 1.0),
-                      backgroundColor: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        rate >= 1.0
-                            ? const Color(0xFF10B981)
-                            : (rate >= 0.5 ? const Color(0xFF0D7377) : const Color(0xFFF59E0B)),
-                      ),
-                      minHeight: 8,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-
-                  // Paid vs Remaining Students Count
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'تم سداد: ${ArabicNumbers.formatStudentsCount(paidCount)}',
-                        style: GoogleFonts.tajawal(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF059669),
-                        ),
-                      ),
-                      Text(
-                        unpaidCount > 0
-                            ? 'متبقي: ${ArabicNumbers.formatStudentsCount(unpaidCount)}'
-                            : '🎉 الكل مسدد',
-                        style: GoogleFonts.tajawal(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: unpaidCount > 0 ? const Color(0xFFDC2626) : const Color(0xFF059669),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Students Sub-List
-          if (isExpanded) ...[
-            Divider(height: 1, color: isDark ? AppColors.darkBorder : AppColors.border),
-            if (summary.studentStatuses.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'لا يوجد طلاب مطابقين للفلتر في هذه المجموعة',
-                  style: GoogleFonts.tajawal(color: AppColors.muted, fontSize: 12.5),
-                ),
-              )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: summary.studentStatuses.length,
-                separatorBuilder: (_, _) => Divider(
-                  height: 1,
-                  color: isDark ? AppColors.darkBorder.withValues(alpha: 0.5) : AppColors.border.withValues(alpha: 0.5),
-                ),
-                itemBuilder: (context, idx) {
-                  final status = summary.studentStatuses[idx];
-                  return _buildStudentPaymentRow(status, summary, provider, isDark);
-                },
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStudentPaymentRow(
-    StudentPaymentStatus status,
-    GroupPaymentSummary summary,
-    FinanceProvider provider,
-    bool isDark,
-  ) {
-    final student = status.student;
-    final dueAmount = student.calculateDueAmount(summary.basePrice);
-    final remaining = (dueAmount - status.amountPaid).clamp(0.0, double.infinity);
-
-    final Color statusColor;
-    final String statusLabel;
-
-    if (student.isExempt) {
-      statusColor = AppColors.darkPrimary;
-      statusLabel = 'معفي ✨';
-    } else {
-      switch (status.paymentType) {
-        case PaymentType.full:
-          statusColor = AppColors.darkPrimary;
-          statusLabel = 'تم الدفع ✅';
-          break;
-        case PaymentType.partial:
-          statusColor = AppColors.darkOrange;
-          statusLabel = 'دفع جزئي 💛';
-          break;
-        case PaymentType.unpaid:
-          statusColor = AppColors.darkRed;
-          statusLabel = 'ادفع 💳';
-          break;
-      }
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Row(
-        children: [
-          StudentAvatar(name: student.name, radius: 18),
-          const SizedBox(width: 10),
-
-          // Student Details
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        student.name,
-                        style: GoogleFonts.tajawal(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? AppColors.darkText : AppColors.ink,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (student.hasDiscount) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: AppColors.orange.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          student.isExempt ? 'إعفاء' : 'خصم',
-                          style: GoogleFonts.tajawal(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.orange,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  status.paymentType == PaymentType.partial
-                      ? 'دفع ${ArabicNumbers.convert(status.amountPaid.toInt())} من ${ArabicNumbers.convert(dueAmount.toInt())} ج.م (باقي ${ArabicNumbers.convert(remaining.toInt())})'
-                      : 'المطلوب: ${ArabicNumbers.convert(dueAmount.toInt())} ج.م',
-                  style: GoogleFonts.tajawal(
-                    fontSize: 11.5,
-                    color: status.paymentType == PaymentType.partial
-                        ? AppColors.orange
-                        : (isDark ? AppColors.darkMuted : AppColors.muted),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // WhatsApp Reminder Button (If Unpaid / Partial)
-          if (remaining > 0 && !student.isExempt) ...[
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.chat_bubble_outline_rounded, color: Color(0xFF25D366), size: 20),
-              tooltip: 'إرسال تذكير عبر واتساب',
-              onPressed: () => _sendWhatsAppReminder(student, summary, dueAmount, remaining),
-            ),
-          ],
-
-          // Payment Status Toggle Button
-          InkWell(
-            onTap: () => _handlePaymentTap(status, summary, provider),
-            onLongPress: () => _showPartialDialog(status, summary, provider),
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: isDark ? 0.25 : 0.15),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: statusColor.withValues(alpha: 0.4)),
-              ),
-              child: Text(
-                statusLabel,
-                style: GoogleFonts.tajawal(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.bold,
-                  color: statusColor,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _handlePaymentTap(
-    StudentPaymentStatus status,
-    GroupPaymentSummary summary,
-    FinanceProvider provider,
-  ) {
-    final next = provider.cyclePayment(status.paymentType);
-    final dueAmount = status.student.calculateDueAmount(summary.basePrice);
-    final amount = next == PaymentType.full ? dueAmount : 0.0;
-
-    provider.updatePayment(
-      status.student.id,
-      summary.groupId,
-      next,
-      amount,
-      dueAmount,
-    );
-    HapticFeedback.lightImpact();
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            next == PaymentType.full
-                ? '✅ تم تسجيل سداد الطالب (${status.student.name}) بنجاح'
-                : 'تم إلغاء سداد الطالب (${status.student.name})',
-            style: GoogleFonts.tajawal(fontWeight: FontWeight.bold),
-          ),
-          backgroundColor: next == PaymentType.full ? AppColors.primary : const Color(0xFF334155),
-          duration: const Duration(seconds: 1),
-        ),
-      );
-    }
-  }
-
-  void _showPartialDialog(
-    StudentPaymentStatus status,
-    GroupPaymentSummary summary,
-    FinanceProvider provider,
-  ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final ctrl = TextEditingController(
-      text: status.amountPaid > 0 ? status.amountPaid.toInt().toString() : '',
-    );
-    final due = status.student.calculateDueAmount(summary.basePrice);
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
-          'تسجيل دفع جزئي للطالب',
-          style: GoogleFonts.changa(fontWeight: FontWeight.bold, fontSize: 16),
-          textAlign: TextAlign.center,
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'الطالب: ${status.student.name}',
-              style: GoogleFonts.tajawal(fontWeight: FontWeight.bold, fontSize: 14),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'المطلوب بعد الخصم: ${ArabicNumbers.convert(due.toInt())} ج.م (من أصل ${ArabicNumbers.convert(summary.basePrice.toInt())} ج.م)',
-              style: GoogleFonts.tajawal(
-                color: isDark ? AppColors.darkMuted : AppColors.muted,
-                fontSize: 12.5,
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
-              textAlign: TextAlign.center,
-              autofocus: true,
-              style: GoogleFonts.changa(fontSize: 16, fontWeight: FontWeight.bold),
-              decoration: InputDecoration(
-                labelText: 'المبلغ المدفوع حالياً',
-                hintText: 'مثال: 50',
-                suffixText: 'ج.م',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('إلغاء', style: GoogleFonts.tajawal()),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final val = double.tryParse(ctrl.text) ?? 0;
-              if (val > 0) {
-                provider.updatePayment(
-                  status.student.id,
-                  summary.groupId,
-                  PaymentType.partial,
-                  val,
-                  due,
-                );
-              }
-              Navigator.pop(ctx);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            child: Text('حفظ المبلغ', style: GoogleFonts.tajawal(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _sendWhatsAppReminder(
-    dynamic student,
-    GroupPaymentSummary summary,
-    double dueAmount,
-    double remainingAmount,
-  ) async {
-    final phone = student.parentPhone.isNotEmpty ? student.parentPhone : student.phone;
-    if (phone.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('⚠️ لا يوجد رقم هاتف مسجل للطالب أو ولي أمره', style: GoogleFonts.tajawal()),
-          backgroundColor: AppColors.orange,
-        ),
-      );
-      return;
-    }
-
-    final cleaned = AppValidators.cleanPhone(phone);
-    final settings = context.read<SettingsProvider>();
-    final provider = context.read<FinanceProvider>();
-
-    final template = settings.templatePayment;
-    final messageText = template
-        .replaceAll('{student}', student.name)
-        .replaceAll('{group}', summary.groupName)
-        .replaceAll('{month}', AppDateUtils.arabicMonth(provider.month));
-
-    final msg = Uri.encodeComponent(messageText);
-    final url = Uri.parse('https://wa.me/$cleaned?text=$msg');
-    try {
-      if (await canLaunchUrl(url)) {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      }
-    } catch (_) {}
-  }
-
   Future<void> _exportToPdf(FinanceProvider provider) async {
     setState(() => _exporting = true);
     try {
@@ -1022,24 +55,24 @@ class _FinanceScreenState extends State<FinanceScreen>
         totalCollected: provider.totalCollected,
         totalRemaining: provider.totalRemaining,
       );
+
       if (mounted) {
         Navigator.push(
           context,
           MaterialPageRoute(
             builder: (_) => PdfViewerScreen(
-              file: file,
-              title: 'التقرير المالي - شهر ${provider.month} / ${provider.year}',
+              filePath: file.path,
+              title: 'التقرير المالي الشامل - ${AppDateUtils.arabicMonthName(provider.month)} ${ArabicNumbers.convert(provider.year)}',
             ),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل تصدير PDF: $e', style: GoogleFonts.tajawal()),
-            backgroundColor: AppColors.red,
-          ),
+        AppToast.showError(
+          context,
+          'فشل في تصدير التقرير المالي: $e',
+          belowAppBar: true,
         );
       }
     } finally {
@@ -1047,22 +80,701 @@ class _FinanceScreenState extends State<FinanceScreen>
     }
   }
 
-  Widget _buildEmptyFilterState(bool isDark) {
-    return Center(
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final provider = context.watch<FinanceProvider>();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(
+        title: Text(
+          'المالية الرئيسية',
+          style: GoogleFonts.ibmPlexSansArabic(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.history_rounded),
+            tooltip: 'سجل المعاملات واليومية',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const PaymentHistoryScreen()),
+              );
+            },
+          ),
+          IconButton(
+            icon: _exporting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(color: Color(0xFFF3EBD6), strokeWidth: 2),
+                  )
+                : const Icon(Icons.picture_as_pdf_rounded),
+            tooltip: 'تصدير التقرير المالي الشامل',
+            onPressed: _exporting ? null : () => _exportToPdf(provider),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: () => provider.loadForMonth(provider.month, provider.year),
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 1. Month Navigator Bar
+                    _buildMonthNavigator(provider, isDark),
+                    const SizedBox(height: 16),
+
+                    // 2. Net Profit & Main Financial Hero Card
+                    _buildNetProfitHeroCard(provider, isDark),
+                    const SizedBox(height: 22),
+
+                    // 3. Primary Navigation Hub (التحصيل والاشتراكات + إدارة المصروفات)
+                    Text(
+                      'أقسام الإدارة المالية',
+                      style: GoogleFonts.ibmPlexSansArabic(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? AppColors.darkText : AppColors.lightInk,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        // Card 1: Subscriptions & Collections
+                        Expanded(
+                          child: _buildActionHubCard(
+                            title: 'التحصيل والاشتراكات',
+                            subtitle: '${ArabicNumbers.formatPercent((provider.overallRate * 100).round())} معدل السداد',
+                            icon: Icons.payments_rounded,
+                            gradient: isDark
+                                ? const [Color(0xFF133224), Color(0xFF1A422F)]
+                                : const [Color(0xFF1A422F), Color(0xFF2F6B4D)],
+                            shadowColor: const Color(0xFF1A422F),
+                            isDark: isDark,
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const SubscriptionsScreen()),
+                              ).then((_) => provider.loadForMonth(provider.month, provider.year));
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+
+                        // Card 2: Expenses Management
+                        Expanded(
+                          child: _buildActionHubCard(
+                            title: 'إدارة المصروفات',
+                            subtitle: '${ArabicNumbers.formatCurrency(provider.totalExpenses)} مصروفات',
+                            icon: Icons.receipt_long_rounded,
+                            gradient: isDark
+                                ? const [Color(0xFF2B1916), Color(0xFF3B221E)]
+                                : const [Color(0xFF963222), Color(0xFFA83825)],
+                            shadowColor: const Color(0xFF963222),
+                            isDark: isDark,
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const ExpensesScreen()),
+                              ).then((_) => provider.loadForMonth(provider.month, provider.year));
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 32),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'finance_quick_pay_fab',
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+        elevation: 2,
+        icon: const Icon(Icons.payments_rounded, size: 20),
+        label: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Text(
+            'سداد سريع',
+            style: GoogleFonts.ibmPlexSansArabic(fontWeight: FontWeight.bold, fontSize: 13.5),
+          ),
+        ),
+        onPressed: () => _openQuickPaySearchSheet(context, provider, isDark),
+      ),
+    );
+  }
+
+  void _openQuickPaySearchSheet(BuildContext context, FinanceProvider provider, bool isDark) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _QuickPaySearchSheet(
+        provider: provider,
+        isDark: isDark,
+      ),
+    );
+  }
+
+  Widget _buildMonthNavigator(FinanceProvider provider, bool isDark) {
+    final cardColor = Theme.of(context).cardColor;
+    final primary = Theme.of(context).primaryColor;
+    final textColor = Theme.of(context).colorScheme.onSurface;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.35),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          IconButton(
+            icon: Icon(Icons.chevron_right_rounded, textDirection: TextDirection.ltr, color: primary),
+            tooltip: 'الشهر السابق',
+            onPressed: provider.prevMonth,
+          ),
+          Row(
+            children: [
+              Icon(Icons.calendar_month_rounded, size: 20, color: primary),
+              const SizedBox(width: 8),
+              Text(
+                '${AppDateUtils.arabicMonthName(provider.month)} ${ArabicNumbers.convert(provider.year)}',
+                style: GoogleFonts.ibmPlexSansArabic(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: textColor,
+                ),
+              ),
+            ],
+          ),
+          IconButton(
+            icon: Icon(Icons.chevron_left_rounded, textDirection: TextDirection.ltr, color: primary),
+            tooltip: 'الشهر التالي',
+            onPressed: provider.nextMonth,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNetProfitHeroCard(FinanceProvider provider, bool isDark) {
+    final theme = Theme.of(context);
+    final netProfit = provider.netProfit;
+    final isPositive = netProfit >= 0;
+    final primaryCol = theme.colorScheme.primary;
+    final cardBorder = isDark ? AppColors.darkBorder : context.customColors.cardBorder;
+    final errorCol = isDark ? AppColors.darkRed : AppColors.lightRed;
+    final warnCol = isDark ? AppColors.darkOrange : AppColors.lightOrange;
+    final deficitTextCol = isDark ? AppColors.darkRed : const Color(0xFFB43222);
+    final expectedCol = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+    final collectedCol = isDark ? AppColors.darkPrimary : AppColors.green;
+    final mutedCol = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+
+    final statusFg = isPositive ? primaryCol : deficitTextCol;
+    final statusBg = isPositive
+        ? primaryCol.withValues(alpha: isDark ? 0.16 : 0.10)
+        : errorCol.withValues(alpha: isDark ? 0.16 : 0.10);
+
+    final absFormatted = ArabicNumbers.formatGroupedNumber(netProfit.abs());
+    final heroNumber = isPositive ? absFormatted : '- $absFormatted';
+    final heroValueColor = isPositive
+        ? (isDark ? AppColors.darkText : AppColors.lightPrimary)
+        : deficitTextCol;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: theme.cardColor,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: cardBorder,
+          width: 1.0,
+        ),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: primaryCol.withValues(alpha: isDark ? 0.16 : 0.09),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(
+                        Icons.account_balance_wallet_rounded,
+                        color: primaryCol,
+                        size: 19,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        'صافي أرباح الشهر',
+                        style: GoogleFonts.ibmPlexSansArabic(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          color: mutedCol,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isPositive ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+                      size: 14,
+                      color: statusFg,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      isPositive ? 'فائض مالي' : 'عجز مالي',
+                      style: GoogleFonts.ibmPlexSansArabic(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: statusFg,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // True Net Profit Value (shows real negative amount when in deficit)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  heroNumber,
+                  textDirection: TextDirection.ltr,
+                  style: GoogleFonts.ibmPlexSansArabic(
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold,
+                    color: heroValueColor,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'ج.م',
+                  style: GoogleFonts.ibmPlexSansArabic(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: isPositive ? (isDark ? mutedCol : AppColors.lightPrimary) : deficitTextCol,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Divider(height: 1, color: cardBorder),
+          const SizedBox(height: 14),
+
+          // 4 Interactive Metrics: Expected, Collected, Expenses, Remaining
+          Row(
+            children: [
+              Expanded(
+                child: _buildMetricItem(
+                  title: 'المتوقع',
+                  value: provider.totalExpected,
+                  color: expectedCol,
+                  isDark: isDark,
+                  onTap: () => _showMetricDetailDialog(
+                    context: context,
+                    title: 'إجمالي المتوقع',
+                    value: provider.totalExpected,
+                    color: expectedCol,
+                    icon: Icons.trending_up_rounded,
+                    description: 'إجمالي المستحقات المالية المتوقعة من اشتراكات جميع الطلاب المسجلين لهذا الشهر.',
+                    isDark: isDark,
+                  ),
+                ),
+              ),
+              Container(width: 1, height: 34, color: cardBorder),
+              Expanded(
+                child: _buildMetricItem(
+                  title: 'المقبوضات',
+                  value: provider.totalCollected,
+                  color: collectedCol,
+                  isDark: isDark,
+                  onTap: () => _showMetricDetailDialog(
+                    context: context,
+                    title: 'إجمالي المقبوضات',
+                    value: provider.totalCollected,
+                    color: collectedCol,
+                    icon: Icons.payments_rounded,
+                    description: 'إجمالي المبالغ التي تم تحصيلها واستلامها فعلياً من الطلاب.',
+                    subtext: provider.totalExpected > 0
+                        ? 'نسبة التحصيل: ${ArabicNumbers.formatPercent((provider.totalCollected / provider.totalExpected * 100).round())} من المتوقع'
+                        : null,
+                    isDark: isDark,
+                  ),
+                ),
+              ),
+              Container(width: 1, height: 34, color: cardBorder),
+              Expanded(
+                child: _buildMetricItem(
+                  title: 'المصروفات',
+                  value: provider.totalExpenses,
+                  color: errorCol,
+                  isDark: isDark,
+                  onTap: () => _showMetricDetailDialog(
+                    context: context,
+                    title: 'إجمالي المصروفات',
+                    value: provider.totalExpenses,
+                    color: errorCol,
+                    icon: Icons.receipt_long_rounded,
+                    description: 'إجمالي النفقات والمصاريف المسجلة في بنود القاعات، المذكرات، والمستلزمات.',
+                    isDark: isDark,
+                  ),
+                ),
+              ),
+              Container(width: 1, height: 34, color: cardBorder),
+              Expanded(
+                child: _buildMetricItem(
+                  title: 'المتبقي',
+                  value: provider.totalRemaining,
+                  color: warnCol,
+                  isDark: isDark,
+                  onTap: () => _showMetricDetailDialog(
+                    context: context,
+                    title: 'المتبقي والديون',
+                    value: provider.totalRemaining,
+                    color: warnCol,
+                    icon: Icons.pending_actions_rounded,
+                    description: 'إجمالي الاشتراكات المستحقة التي لم يتم دفعها حتى الآن من الطلاب.',
+                    isDark: isDark,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showMetricDetailDialog({
+    required BuildContext context,
+    required String title,
+    required double value,
+    required Color color,
+    required String description,
+    required IconData icon,
+    required bool isDark,
+    String? subtext,
+  }) {
+    final parentTheme = Theme.of(context);
+    final cardBorder = isDark ? AppColors.darkBorder : context.customColors.cardBorder;
+
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: title,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      transitionDuration: const Duration(milliseconds: 240),
+      pageBuilder: (ctx, anim1, anim2) {
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: Center(
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                width: MediaQuery.of(context).size.width * 0.86,
+                constraints: const BoxConstraints(maxWidth: 380),
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  color: parentTheme.cardColor,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: cardBorder,
+                    width: 1.0,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Icon Badge
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: isDark ? 0.18 : 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(icon, color: color, size: 32),
+                    ),
+                    const SizedBox(height: 16),
+                    // Title
+                    Text(
+                      title,
+                      style: GoogleFonts.changa(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? AppColors.darkText : AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    // Amount with thousand separators
+                    Text(
+                      ArabicNumbers.formatCurrency(value),
+                      style: GoogleFonts.ibmPlexSansArabic(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        color: color,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // Description
+                    Text(
+                      description,
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.alexandria(
+                        fontSize: 13,
+                        color: isDark ? AppColors.darkMuted : AppColors.muted,
+                        height: 1.5,
+                      ),
+                    ),
+                    if (subtext != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: parentTheme.colorScheme.onSurface.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          subtext,
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.alexandria(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? AppColors.darkText : AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    // Close Button
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: parentTheme.colorScheme.primary,
+                          foregroundColor: parentTheme.colorScheme.onPrimary,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: Text(
+                          'إغلاق',
+                          style: GoogleFonts.changa(fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (ctx, anim1, anim2, child) {
+        return FadeTransition(
+          opacity: anim1,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.92, end: 1.0).animate(
+              CurvedAnimation(parent: anim1, curve: Curves.easeOutCubic),
+            ),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMetricItem({
+    required String title,
+    required double value,
+    required Color color,
+    required bool isDark,
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
         child: Column(
           children: [
-            Icon(Icons.search_off_rounded, size: 54, color: AppColors.muted),
-            const SizedBox(height: 12),
             Text(
-              'لا توجد نتائج مطابقة',
-              style: GoogleFonts.changa(fontSize: 16, fontWeight: FontWeight.bold),
+              title,
+              style: GoogleFonts.ibmPlexSansArabic(
+                fontSize: 11.5,
+                color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
+                fontWeight: FontWeight.w600,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                ArabicNumbers.formatCurrency(value),
+                style: GoogleFonts.ibmPlexSansArabic(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActionHubCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<Color> gradient,
+    required Color shadowColor,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return AppScaleButton(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: gradient,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: isDark ? Border.all(color: Colors.white.withValues(alpha: 0.08)) : null,
+          boxShadow: isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: shadowColor.withValues(alpha: 0.18),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: Colors.white, size: 22),
+            ),
+            const SizedBox(height: 14),
             Text(
-              'جرّب تغيير كلمات البحث أو التبديل بين الفلاتر',
-              style: GoogleFonts.tajawal(fontSize: 13, color: AppColors.muted),
+              title,
+              style: GoogleFonts.ibmPlexSansArabic(
+                fontSize: 14.5,
+                fontWeight: FontWeight.bold,
+                color: const Color(0xFFF3EBD6),
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: GoogleFonts.ibmPlexSansArabic(
+                fontSize: 12,
+                color: const Color(0xFFF3EBD6).withValues(alpha: 0.85),
+                fontWeight: FontWeight.w500,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF3EBD6).withValues(alpha: 0.2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.arrow_forward_rounded, color: Color(0xFFF3EBD6), size: 14),
+                ),
+              ],
             ),
           ],
         ),
@@ -1071,3 +783,468 @@ class _FinanceScreenState extends State<FinanceScreen>
   }
 }
 
+class _QuickPaySearchSheet extends StatefulWidget {
+  final FinanceProvider provider;
+  final bool isDark;
+
+  const _QuickPaySearchSheet({
+    required this.provider,
+    required this.isDark,
+  });
+
+  @override
+  State<_QuickPaySearchSheet> createState() => _QuickPaySearchSheetState();
+}
+
+class _QuickPaySearchSheetState extends State<_QuickPaySearchSheet> {
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = widget.isDark;
+    final provider = context.watch<FinanceProvider>();
+
+    // Collect all students across all groups
+    final items = <_QuickStudentItem>[];
+    for (final summary in provider.summaries) {
+      for (final status in summary.studentStatuses) {
+        final matchesQuery = _query.isEmpty ||
+            status.student.name.toLowerCase().contains(_query.toLowerCase()) ||
+            status.student.phone.contains(_query) ||
+            status.student.parentPhone.contains(_query) ||
+            summary.groupName.toLowerCase().contains(_query.toLowerCase());
+
+        if (matchesQuery) {
+          items.add(_QuickStudentItem(
+            student: status.student,
+            summary: summary,
+            status: status,
+          ));
+        }
+      }
+    }
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.82,
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          // Drag handle
+          Container(
+            margin: const EdgeInsets.only(top: 12, bottom: 8),
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.grey.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+
+          // Header
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primary.withValues(alpha: isDark ? 0.18 : 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.payments_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'سداد سريع لاشتراك طالب',
+                        style: GoogleFonts.ibmPlexSansArabic(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                      Text(
+                        'ابحث عن أي طالب وسدد اشتراكه بضغطة واحدة',
+                        style: GoogleFonts.ibmPlexSansArabic(
+                          fontSize: 11.5,
+                          color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ),
+
+          // Search Field
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+            child: TextField(
+              controller: _searchController,
+              autofocus: false,
+              style: GoogleFonts.ibmPlexSansArabic(fontSize: 13.5),
+              decoration: InputDecoration(
+                hintText: 'ابحث باسم الطالب أو الهاتف أو المجموعة...',
+                hintStyle: GoogleFonts.ibmPlexSansArabic(fontSize: 13),
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: _query.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear_rounded),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _query = '');
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: isDark ? AppColors.darkBg : Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.5),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: isDark ? AppColors.darkBorder : context.customColors.cardBorder),
+                ),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+              ),
+              onChanged: (val) => setState(() => _query = val),
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Divider(height: 1),
+
+          // Students List
+          Expanded(
+            child: items.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.search_off_rounded,
+                          size: 48,
+                          color: (isDark ? AppColors.darkMuted : AppColors.lightMuted).withValues(alpha: 0.45),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'لا يوجد طلاب مطابقين للبحث',
+                          style: GoogleFonts.ibmPlexSansArabic(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    itemCount: items.length,
+                    separatorBuilder: (context, index) => Divider(
+                      height: 1,
+                      indent: 60,
+                      color: (isDark ? AppColors.darkBorder : context.customColors.cardBorder).withValues(alpha: 0.6),
+                    ),
+                    itemBuilder: (ctx, idx) {
+                      final item = items[idx];
+                      final s = item.student;
+                      final summary = item.summary;
+                      final status = item.status;
+                      final due = status.effectiveDue(summary.basePrice);
+                      final remaining = status.remaining(summary.basePrice);
+                      final isPaid = status.isPaid(summary.basePrice);
+                      final isExempt = s.isExempt;
+                      final isPerSession = summary.paymentMode == 'per_session' || s.paymentMode == 'per_session';
+                      final theme = Theme.of(context);
+                      final colorScheme = theme.colorScheme;
+                      final primaryCol = colorScheme.primary;
+                      final onPrimaryCol = colorScheme.onPrimary;
+                      final errorCol = colorScheme.error;
+                      final cardBorder = isDark ? AppColors.darkBorder : context.customColors.cardBorder;
+
+                      return InkWell(
+                        onTap: () => _openQuickPayDialog(context, status, summary, provider, isDark),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 19,
+                                backgroundColor: isExempt
+                                    ? (isDark ? const Color(0xFF362814) : const Color(0xFFFEF3C7))
+                                    : isPaid
+                                        ? primaryCol.withValues(alpha: isDark ? 0.18 : 0.10)
+                                        : errorCol.withValues(alpha: isDark ? 0.18 : 0.10),
+                                child: isExempt
+                                    ? const Icon(Icons.workspace_premium_rounded, size: 18, color: Color(0xFFD97706))
+                                    : Text(
+                                        s.initial,
+                                        style: GoogleFonts.ibmPlexSansArabic(
+                                          fontWeight: FontWeight.bold,
+                                          color: isPaid ? primaryCol : errorCol,
+                                        ),
+                                      ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      s.name,
+                                      style: GoogleFonts.ibmPlexSansArabic(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: colorScheme.onSurface,
+                                      ),
+                                    ),
+                                    Text(
+                                      isExempt
+                                          ? '${summary.groupName} · إعفاء'
+                                          : isPerSession
+                                              ? '${summary.groupName} · متبقي الشهر: ${ArabicNumbers.formatCurrency(remaining)} · المدفوع: ${ArabicNumbers.formatCurrency(status.amountPaid)}'
+                                              : '${summary.groupName} · المستحق: ${ArabicNumbers.formatCurrency(due)} · المدفوع: ${ArabicNumbers.formatCurrency(status.amountPaid)}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.ibmPlexSansArabic(
+                                        fontSize: 11,
+                                        color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+
+                              // Quick pay button
+                              if (isExempt)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: isDark ? const Color(0xFF362814) : const Color(0xFFFEF3C7),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text('معفى', style: GoogleFonts.ibmPlexSansArabic(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFFD97706))),
+                                )
+                              else if (isPerSession && status.attendedSessionsCount == 0 && status.amountPaid == 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.onSurface.withValues(alpha: isDark ? 0.08 : 0.05),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: cardBorder),
+                                  ),
+                                  child: Text('لا توجد حصص', style: GoogleFonts.ibmPlexSansArabic(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? AppColors.darkMuted : AppColors.lightMuted)),
+                                )
+                              else if (isPerSession && due <= 0 && status.amountPaid > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: (isDark ? AppColors.darkOrange : AppColors.lightOrange).withValues(alpha: isDark ? 0.14 : 0.10),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: (isDark ? AppColors.darkOrange : AppColors.lightOrange).withValues(alpha: 0.28)),
+                                  ),
+                                  child: Text(
+                                    'رصيد مقدم',
+                                    style: GoogleFonts.ibmPlexSansArabic(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark ? AppColors.darkOrange : AppColors.lightOrange,
+                                    ),
+                                  ),
+                                )
+                              else if (isPaid && remaining <= 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: primaryCol.withValues(alpha: isDark ? 0.16 : 0.10),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text('مسدد', style: GoogleFonts.ibmPlexSansArabic(fontSize: 11, fontWeight: FontWeight.bold, color: primaryCol)),
+                                )
+                              else
+                                AppScaleButton(
+                                  enableHaptics: false,
+                                  onTap: () async {
+                                    HapticFeedback.lightImpact();
+                                    await provider.setPaymentExact(
+                                      studentId: s.id,
+                                      groupId: summary.groupId,
+                                      type: PaymentType.full,
+                                      totalDue: due,
+                                      exactAmountPaid: due,
+                                      paymentDate: DateTime.now(),
+                                    );
+                                    if (ctx.mounted) {
+                                      AppToast.showSuccess(
+                                        ctx,
+                                        'تم سداد (${ArabicNumbers.formatCurrency(due)}) للطالب ${s.name} بنجاح',
+                                        belowAppBar: true,
+                                        enableHaptics: false,
+                                      );
+                                    }
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: primaryCol,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      isPerSession
+                                          ? 'سداد الشهر (${ArabicNumbers.formatCurrency(remaining)})'
+                                          : 'سداد ${ArabicNumbers.formatCurrency(remaining)}',
+                                      style: GoogleFonts.ibmPlexSansArabic(fontSize: 11.5, fontWeight: FontWeight.bold, color: onPrimaryCol),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openQuickPayDialog(
+    BuildContext context,
+    StudentPaymentStatus status,
+    GroupPaymentSummary summary,
+    FinanceProvider provider,
+    bool isDark,
+  ) {
+    final due = status.effectiveDue(summary.basePrice);
+    final remaining = status.remaining(summary.basePrice);
+    final initialValue = remaining > 0 ? remaining : (status.amountPaid > 0 ? status.amountPaid : due);
+    final controller = TextEditingController(text: initialValue.toStringAsFixed(0));
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final primaryCol = colorScheme.primary;
+    final onPrimaryCol = colorScheme.onPrimary;
+    final cardBorder = isDark ? AppColors.darkBorder : context.customColors.cardBorder;
+    final s = status.student;
+    final isPerSession = summary.paymentMode == 'per_session' || s.paymentMode == 'per_session';
+    String selectedMethod = 'cash';
+
+    showDialog(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDialogState) => AlertDialog(
+          backgroundColor: Theme.of(dlgCtx).cardColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: cardBorder),
+          ),
+          title: Text(
+            '${isPerSession ? 'سداد الشهر' : 'سداد اشتراك'}: ${s.name}',
+            style: GoogleFonts.ibmPlexSansArabic(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('المجموعة: ${summary.groupName}', style: GoogleFonts.ibmPlexSansArabic(fontSize: 12)),
+                const SizedBox(height: 6),
+                Text(
+                  isPerSession
+                      ? 'متبقي الشهر: ${ArabicNumbers.formatCurrency(remaining)} · المستحق: ${ArabicNumbers.formatCurrency(due)} · المدفوع: ${ArabicNumbers.formatCurrency(status.amountPaid)}'
+                      : 'المستحق: ${ArabicNumbers.formatCurrency(due)} · المدفوع حالياً: ${ArabicNumbers.formatCurrency(status.amountPaid)}',
+                  style: GoogleFonts.ibmPlexSansArabic(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  autofocus: true,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9\u0660-\u0669.]')),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: 'المبلغ المدفوع (ج.م)',
+                    suffixText: 'ج.م',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                PaymentMethodSelector(
+                  selectedMethod: selectedMethod,
+                  onSelected: (method) => setDialogState(() => selectedMethod = method),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dlgCtx),
+              child: Text('إلغاء', style: GoogleFonts.ibmPlexSansArabic()),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryCol,
+                foregroundColor: onPrimaryCol,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () async {
+                final paid = FinanceCalculator.parseAmount(controller.text) ?? 0.0;
+                Navigator.pop(dlgCtx);
+                final type = paid >= due ? PaymentType.full : (paid > 0 ? PaymentType.partial : PaymentType.unpaid);
+                await provider.setPaymentExact(
+                  studentId: s.id,
+                  groupId: summary.groupId,
+                  type: type,
+                  totalDue: due,
+                  exactAmountPaid: paid,
+                  paymentDate: DateTime.now(),
+                  paymentMethod: selectedMethod,
+                );
+                if (context.mounted) {
+                  AppToast.showSuccess(
+                    context,
+                    'تم تسجيل سداد (${ArabicNumbers.formatCurrency(paid)}) للطالب ${s.name}',
+                    belowAppBar: true,
+                  );
+                }
+              },
+              child: Text('تأكيد السداد', style: GoogleFonts.ibmPlexSansArabic(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickStudentItem {
+  final StudentModel student;
+  final GroupPaymentSummary summary;
+  final StudentPaymentStatus status;
+
+  _QuickStudentItem({
+    required this.student,
+    required this.summary,
+    required this.status,
+  });
+}

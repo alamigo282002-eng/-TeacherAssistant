@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:provider/provider.dart';
+import '../../core/theme/app_icon_style.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/app_toast.dart';
+import '../auth/lock_provider.dart';
+import '../auth/lock_screen.dart';
 import '../groups/groups_screen.dart';
 import '../home/home_screen.dart';
 import '../reports/reports_screen.dart';
 import '../schedule/schedule_screen.dart';
+import '../settings/settings_provider.dart';
 import '../students/students_screen.dart';
 
 class MainShell extends StatefulWidget {
@@ -18,41 +24,52 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   late int _currentIndex;
-
-  final List<NavItemData> _navItems = const [
-    NavItemData(
-      label: 'الرئيسية',
-      icon: Icons.home_outlined,
-      activeIcon: Icons.home_rounded,
-    ),
-    NavItemData(
-      label: 'المجموعات',
-      icon: Icons.groups_outlined,
-      activeIcon: Icons.groups_rounded,
-    ),
-    NavItemData(
-      label: 'الطلاب',
-      icon: Icons.school_outlined,
-      activeIcon: Icons.school_rounded,
-    ),
-    NavItemData(
-      label: 'الجدول',
-      icon: Icons.calendar_month_outlined,
-      activeIcon: Icons.calendar_month_rounded,
-    ),
-    NavItemData(
-      label: 'المزيد',
-      icon: Icons.grid_view_outlined,
-      activeIcon: Icons.grid_view_rounded,
-    ),
-  ];
+  DateTime? _lastBackPressTime;
+  late final List<Widget> _screens;
+  final Map<int, bool> _tabSelectionActive = {};
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialTab;
+    _screens = [
+      HomeScreen(onNavigateTab: _switchTab),
+      GroupsScreen(
+        onSelectionModeChanged: (active) => _tabSelectionActive[1] = active,
+      ),
+      StudentsScreen(
+        onSelectionModeChanged: (active) => _tabSelectionActive[2] = active,
+      ),
+      const ScheduleScreen(),
+      const ReportsScreen(),
+    ];
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final lockP = context.read<LockProvider>();
+    if (!lockP.isLockEnabled) return;
+
+    if (state == AppLifecycleState.paused) {
+      lockP.onAppBackgrounded();
+    } else if (state == AppLifecycleState.resumed) {
+      lockP.onAppResumed();
+      if (lockP.isLocked && mounted) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const LockScreen()),
+          (route) => false,
+        );
+      }
+    }
   }
 
   void _switchTab(int index) {
@@ -66,141 +83,176 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final screens = [
-      HomeScreen(onNavigateTab: _switchTab),
-      const GroupsScreen(),
-      const StudentsScreen(),
-      const ScheduleScreen(),
-      const ReportsScreen(),
-    ];
-
-    return Scaffold(
-      extendBody: true,
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 240),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        transitionBuilder: (child, animation) {
-          return FadeTransition(
-            opacity: animation,
-            child: child,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (_tabSelectionActive[_currentIndex] == true) {
+          // Child tab's own PopScope handles exiting selection mode on this Back press.
+          return;
+        }
+        if (_currentIndex != 0) {
+          _switchTab(0);
+          return;
+        }
+        final now = DateTime.now();
+        if (_lastBackPressTime == null || now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+          _lastBackPressTime = now;
+          AppSnackBar.show(
+            context,
+            message: 'اضغط مرة أخرى للخروج من التطبيق',
+            duration: const Duration(seconds: 2),
+            textStyle: GoogleFonts.alexandria(fontWeight: FontWeight.bold),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           );
-        },
-        child: KeyedSubtree(
-          key: ValueKey<int>(_currentIndex),
-          child: screens[_currentIndex],
+          return;
+        }
+        SystemNavigator.pop();
+      },
+      child: Scaffold(
+        extendBody: false,
+        body: IndexedStack(
+          index: _currentIndex,
+          children: _screens,
         ),
+        bottomNavigationBar: _buildModernBottomBar(isDark),
       ),
-      bottomNavigationBar: _buildModernBottomBar(isDark),
     );
   }
 
   Widget _buildModernBottomBar(bool isDark) {
-    final activeColor = isDark ? AppColors.darkPrimary : AppColors.primary;
-    final inactiveColor = isDark ? AppColors.darkMuted : const Color(0xFF94A3B8);
+    final settings = context.watch<SettingsProvider>();
+    final iconStyle = settings.iconStyleEnum;
+    final overrides = settings.customIconOverrides;
 
-    return SafeArea(
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        height: 68,
-        decoration: BoxDecoration(
-          color: Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(
-            color: isDark
-                ? AppColors.darkBorder.withValues(alpha: 0.8)
-                : AppColors.border.withValues(alpha: 0.8),
-            width: 1.2,
+    final navItems = [
+      NavItemData(
+        label: 'الرئيسية',
+        icon: AppIcons.get(AppIconKey.navHome, style: AppIconStyle.outlined, overrides: overrides),
+        activeIcon: AppIcons.get(AppIconKey.navHome, style: iconStyle, overrides: overrides),
+      ),
+      NavItemData(
+        label: 'المجموعات',
+        icon: AppIcons.get(AppIconKey.navGroups, style: AppIconStyle.outlined, overrides: overrides),
+        activeIcon: AppIcons.get(AppIconKey.navGroups, style: iconStyle, overrides: overrides),
+      ),
+      NavItemData(
+        label: 'الطلاب',
+        icon: AppIcons.get(AppIconKey.navStudents, style: AppIconStyle.outlined, overrides: overrides),
+        activeIcon: AppIcons.get(AppIconKey.navStudents, style: iconStyle, overrides: overrides),
+      ),
+      NavItemData(
+        label: 'الجدول',
+        icon: AppIcons.get(AppIconKey.navSchedule, style: AppIconStyle.outlined, overrides: overrides),
+        activeIcon: AppIcons.get(AppIconKey.navSchedule, style: iconStyle, overrides: overrides),
+      ),
+      NavItemData(
+        label: 'المزيد',
+        icon: AppIcons.get(AppIconKey.navMore, style: AppIconStyle.outlined, overrides: overrides),
+        activeIcon: AppIcons.get(AppIconKey.navMore, style: iconStyle, overrides: overrides),
+      ),
+    ];
+
+    final custom = context.customColors;
+    final activeColor = custom.activeNavIcon;
+    final inactiveColor = custom.inactiveNavIcon;
+    final activeBg = custom.activeNavBg;
+    final borderColor = custom.cardBorder;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(
+          top: BorderSide(
+            color: borderColor,
+            width: 1.0,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
-              blurRadius: 20,
-              offset: const Offset(0, 6),
-            ),
-            if (!isDark)
-              BoxShadow(
-                color: AppColors.primary.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, -2),
-              ),
-          ],
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: List.generate(_navItems.length, (index) {
-            final item = _navItems[index];
-            final isSelected = _currentIndex == index;
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.07),
+            blurRadius: 18,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Container(
+          height: 68,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: List.generate(navItems.length, (index) {
+              final item = navItems[index];
+              final isSelected = _currentIndex == index;
 
-            return Expanded(
-              child: GestureDetector(
-                onTap: () => _switchTab(index),
-                behavior: HitTestBehavior.opaque,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeOutCubic,
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? (isDark
-                            ? AppColors.darkPrimary.withValues(alpha: 0.16)
-                            : AppColors.chipTeal.withValues(alpha: 0.85))
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Animated Icon with Glow
-                      AnimatedScale(
-                        duration: const Duration(milliseconds: 240),
-                        scale: isSelected ? 1.12 : 1.0,
-                        curve: Curves.easeOutBack,
-                        child: Icon(
-                          isSelected ? item.activeIcon : item.icon,
-                          size: 22,
-                          color: isSelected ? activeColor : inactiveColor,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-
-                      // Animated Label
-                      AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 200),
-                        style: GoogleFonts.changa(
-                          fontSize: isSelected ? 11.5 : 10.5,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                          color: isSelected ? activeColor : inactiveColor,
-                        ),
-                        child: Text(
-                          item.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-
-                      // Active Tiny Glow Dot
-                      AnimatedOpacity(
-                        duration: const Duration(milliseconds: 200),
-                        opacity: isSelected ? 1.0 : 0.0,
-                        child: Container(
-                          margin: const EdgeInsets.only(top: 2),
-                          width: 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: activeColor,
+              return Expanded(
+                child: InkWell(
+                  onTap: () => _switchTab(index),
+                  borderRadius: BorderRadius.circular(16),
+                  splashColor: activeColor.withValues(alpha: 0.1),
+                  highlightColor: Colors.transparent,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(
+                      color: isSelected ? activeBg : Colors.transparent,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Animated Icon with dynamic state change & spring bounce
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 260),
+                          curve: Curves.easeOutBack,
+                          transform: Matrix4.translationValues(0, isSelected ? -2 : 0, 0),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 240),
+                            switchInCurve: Curves.easeOutBack,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, anim) {
+                              return ScaleTransition(
+                                scale: Tween<double>(begin: 0.75, end: 1.0).animate(anim),
+                                child: FadeTransition(opacity: anim, child: child),
+                              );
+                            },
+                            child: Icon(
+                              isSelected ? item.activeIcon : item.icon,
+                              key: ValueKey<bool>(isSelected),
+                              size: isSelected ? 24 : 22,
+                              color: isSelected ? activeColor : inactiveColor,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+
+                        // Animated Label
+                        AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          style: GoogleFonts.changa(
+                            fontSize: isSelected ? 11.5 : 10.5,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                            color: isSelected ? activeColor : inactiveColor,
+                          ),
+                          child: Text(
+                            item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          }),
+              );
+            }),
+          ),
         ),
       ),
     );

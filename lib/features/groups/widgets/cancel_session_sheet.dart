@@ -3,18 +3,20 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/arabic_numbers.dart';
 import '../../../core/utils/contact_helper.dart';
 import '../../../core/widgets/app_scale_button.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../data/models/attendance_model.dart';
 import '../../../data/models/group_model.dart';
 import '../../../data/models/student_model.dart';
 import '../../../data/repositories/attendance_repository.dart';
 import '../../../data/repositories/student_repository.dart';
+
+import '../cancel_session_screen.dart';
 
 class CancelSessionSheet extends StatefulWidget {
   final GroupModel group;
@@ -26,13 +28,8 @@ class CancelSessionSheet extends StatefulWidget {
     this.initialDate,
   });
 
-  static Future<void> show(BuildContext context, {required GroupModel group, DateTime? initialDate}) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => CancelSessionSheet(group: group, initialDate: initialDate),
-    );
+  static Future<bool?> show(BuildContext context, {required GroupModel group, DateTime? initialDate}) {
+    return CancelSessionScreen.show(context, group: group, initialDate: initialDate);
   }
 
   @override
@@ -83,9 +80,9 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
       _messageController.text =
           'السلام عليكم ورحمة الله وبركاته،\n'
           'نود إبلاغكم بأنه تم إلغاء حصة مجموعة (${widget.group.name}) المقررة يوم $dayName ($dateStr) لظرف طارئ.\n\n'
-          '🔄 الموعد البديل والتعويضي سيكون بإذن الله:\n'
-          '🗓️ يوم $compDayName الموافق $compDateStr\n'
-          '⏰ الساعة: $compTimeStr\n\n'
+          'الموعد البديل والتعويضي سيكون بإذن الله:\n'
+          'يوم $compDayName الموافق $compDateStr\n'
+          'الساعة: $compTimeStr\n\n'
           'نعتذر عن أي إزعاج ونتمنى لكم التوفيق والتميز.';
     } else {
       _messageController.text =
@@ -134,32 +131,33 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
 
   Future<void> _recordCancelledAttendance() async {
     setState(() => _savingAttendance = true);
-    final uuid = const Uuid();
 
     try {
       final records = _students.map((s) => AttendanceModel(
-        id: uuid.v4(),
+        id: AttendanceModel.generateId(s.id, _selectedDate),
         studentId: s.id,
         groupId: widget.group.id,
         date: _selectedDate,
         status: AttendanceStatus.cancelled,
-        note: 'حصة ملغاة باعتذار',
+        note: 'الحصة اتلغت باعتذار',
       )).toList();
 
       await _attendanceRepo.upsertBatch(records);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('✅ تم تسجيل إلغاء الحصة في سجل التحضير بنجاح', style: GoogleFonts.tajawal(fontWeight: FontWeight.bold)),
-            backgroundColor: AppColors.green,
-          ),
+        AppToast.showSuccess(
+          context,
+          'الحصة اتلغت واتسجلت في سجل الحضور بنجاح',
+          belowAppBar: true,
         );
+        Navigator.pop(context, true);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('حدث خطأ: $e', style: GoogleFonts.tajawal()), backgroundColor: AppColors.red),
+        AppToast.showError(
+          context,
+          'حدث خطأ: $e',
+          belowAppBar: true,
         );
       }
     } finally {
@@ -194,7 +192,7 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0),
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -218,12 +216,12 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'إبلاغ عن إلغاء الحصة 📢',
+                        'إبلاغ عن إلغاء الحصة',
                         style: GoogleFonts.changa(fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                       Text(
                         'مجموعة: ${widget.group.name}',
-                        style: GoogleFonts.tajawal(fontSize: 12, color: AppColors.muted),
+                        style: GoogleFonts.alexandria(fontSize: 12, color: isDark ? AppColors.darkMuted : AppColors.muted),
                       ),
                     ],
                   ),
@@ -263,14 +261,14 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.calendar_today_rounded, size: 18, color: AppColors.primary),
+                    Icon(Icons.calendar_today_rounded, size: 18, color: isDark ? AppColors.darkPrimary : AppColors.primary),
                     const SizedBox(width: 8),
                     Text(
-                      'تاريخ الحصة الملغاة: ${ArabicNumbers.convert(dateStr)} (${_getDayName(_selectedDate)})',
-                      style: GoogleFonts.tajawal(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary),
+                      'تاريخ الحصة اللي اتلغت: ${ArabicNumbers.convert(dateStr)} (${_getDayName(_selectedDate)})',
+                      style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkText : AppColors.primary),
                     ),
                     const Spacer(),
-                    Text('تغيير', style: GoogleFonts.tajawal(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.bold)),
+                    Text('تغيير', style: GoogleFonts.alexandria(fontSize: 12, color: isDark ? AppColors.darkPrimary : AppColors.primary, fontWeight: FontWeight.bold)),
                   ],
                 ),
               ),
@@ -283,7 +281,7 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
               decoration: BoxDecoration(
                 color: _hasCompensation
                     ? AppColors.primary.withValues(alpha: isDark ? 0.2 : 0.08)
-                    : (isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC)),
+                    : (isDark ? const Color(0xFF133224) : const Color(0xFFFAF6EA)),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: _hasCompensation
@@ -299,7 +297,7 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                     children: [
                       Icon(
                         Icons.update_rounded,
-                        color: _hasCompensation ? AppColors.primary : AppColors.muted,
+                        color: _hasCompensation ? (isDark ? AppColors.darkPrimary : AppColors.primary) : (isDark ? AppColors.darkMuted : AppColors.muted),
                         size: 20,
                       ),
                       const SizedBox(width: 8),
@@ -308,16 +306,16 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'تحديد موعد حصة تعويضية / بديلة 🔄',
+                              'تحديد موعد حصة تعويضية / بديلة',
                               style: GoogleFonts.changa(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.bold,
-                                color: _hasCompensation ? AppColors.primary : (isDark ? Colors.white : AppColors.ink),
+                                color: _hasCompensation ? (isDark ? AppColors.darkPrimary : AppColors.primary) : (isDark ? Colors.white : AppColors.ink),
                               ),
                             ),
                             Text(
                               'إضافة تفاصيل الموعد البديل بالساعة لرسالة الواتساب',
-                              style: GoogleFonts.tajawal(fontSize: 11, color: AppColors.muted),
+                              style: GoogleFonts.alexandria(fontSize: 11, color: isDark ? AppColors.darkMuted : AppColors.muted),
                             ),
                           ],
                         ),
@@ -371,10 +369,10 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text('يوم التعويض', style: GoogleFonts.tajawal(fontSize: 10, color: AppColors.muted)),
+                                        Text('يوم التعويض', style: GoogleFonts.alexandria(fontSize: 10, color: isDark ? AppColors.darkMuted : AppColors.muted)),
                                         Text(
                                           '${_getDayName(_compensationDate)} ${DateFormat('MM/dd').format(_compensationDate)}',
-                                          style: GoogleFonts.tajawal(fontSize: 12, fontWeight: FontWeight.bold),
+                                          style: GoogleFonts.alexandria(fontSize: 12, fontWeight: FontWeight.bold),
                                         ),
                                       ],
                                     ),
@@ -421,10 +419,10 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text('الساعة / التوقيت', style: GoogleFonts.tajawal(fontSize: 10, color: AppColors.muted)),
+                                        Text('الساعة / التوقيت', style: GoogleFonts.alexandria(fontSize: 10, color: isDark ? AppColors.darkMuted : AppColors.muted)),
                                         Text(
                                           _formatTimeOfDay(_compensationTime),
-                                          style: GoogleFonts.tajawal(fontSize: 12, fontWeight: FontWeight.bold),
+                                          style: GoogleFonts.alexandria(fontSize: 12, fontWeight: FontWeight.bold),
                                         ),
                                       ],
                                     ),
@@ -445,16 +443,16 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
             // Message Editor
             Text(
               'نص رسالة الإلغاء / الاعتذار:',
-              style: GoogleFonts.tajawal(fontSize: 13, fontWeight: FontWeight.bold),
+              style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 6),
             TextFormField(
               controller: _messageController,
               maxLines: 4,
               textDirection: TextDirection.rtl,
-              style: GoogleFonts.tajawal(fontSize: 13.5, height: 1.4),
+              style: GoogleFonts.alexandria(fontSize: 13.5, height: 1.4),
               decoration: InputDecoration(
-                fillColor: isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC),
+                fillColor: isDark ? const Color(0xFF133224) : const Color(0xFFFAF6EA),
                 filled: true,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
               ),
@@ -484,11 +482,11 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.group_rounded, color: Colors.white, size: 20),
+                          const Icon(Icons.group_rounded, color: Color(0xFF02120B), size: 20),
                           const SizedBox(width: 6),
                           Text(
-                            'نشر في الجروب 📲',
-                            style: GoogleFonts.changa(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
+                            'نشر في الجروب',
+                            style: GoogleFonts.changa(fontSize: 13, fontWeight: FontWeight.bold, color: const Color(0xFF02120B)),
                           ),
                         ],
                       ),
@@ -511,11 +509,11 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.check_circle_outline_rounded, color: AppColors.primary, size: 18),
+                          Icon(Icons.check_circle_outline_rounded, color: isDark ? AppColors.darkPrimary : AppColors.primary, size: 18),
                           const SizedBox(width: 6),
                           Text(
-                            'تسجيل في السجل 📝',
-                            style: GoogleFonts.changa(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary),
+                            'تسجيل في السجل',
+                            style: GoogleFonts.changa(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkPrimary : AppColors.primary),
                           ),
                         ],
                       ),
@@ -529,7 +527,7 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
             // Individual Student Send List
             Text(
               'أو إرسال فردي للطلاب وأولياء الأمور (${_students.length}):',
-              style: GoogleFonts.tajawal(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.muted),
+              style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkMuted : AppColors.muted),
             ),
             const SizedBox(height: 8),
 
@@ -538,15 +536,15 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
             else if (_students.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text('لا يوجد طلاب مسجلين في هذه المجموعة', style: GoogleFonts.tajawal(color: AppColors.muted)),
+                child: Text('لا يوجد طلاب مسجلين في هذه المجموعة', style: GoogleFonts.alexandria(color: isDark ? AppColors.darkMuted : AppColors.muted)),
               )
             else
               Container(
                 constraints: const BoxConstraints(maxHeight: 220),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC),
+                  color: isDark ? const Color(0xFF133224) : const Color(0xFFFAF6EA),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0)),
+                  border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
                 ),
                 child: ListView.separated(
                   shrinkWrap: true,
@@ -556,8 +554,8 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                     final s = _students[i];
                     return ListTile(
                       dense: true,
-                      title: Text(s.name, style: GoogleFonts.tajawal(fontSize: 13, fontWeight: FontWeight.bold)),
-                      subtitle: Text(s.phone.isNotEmpty ? s.phone : s.parentPhone, style: GoogleFonts.tajawal(fontSize: 11)),
+                      title: Text(s.name, style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold)),
+                      subtitle: Text(s.phone.isNotEmpty ? s.phone : s.parentPhone, style: GoogleFonts.alexandria(fontSize: 11)),
                       trailing: AppScaleButton(
                         onTap: () => ContactHelper.showContactOptions(
                           context,
@@ -568,16 +566,29 @@ class _CancelSessionSheetState extends State<CancelSessionSheet> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFE7F9EE),
+                            color: isDark ? const Color(0xFF133224) : const Color(0xFFE7F9EE),
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.4)),
+                            border: Border.all(
+                              color: isDark ? AppColors.darkBorder : const Color(0xFF25D366).withValues(alpha: 0.4),
+                            ),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.send_rounded, color: Color(0xFF1E7E34), size: 14),
+                              Icon(
+                                Icons.send_rounded,
+                                color: isDark ? AppColors.darkPrimary : const Color(0xFF1E7E34),
+                                size: 14,
+                              ),
                               const SizedBox(width: 4),
-                              Text('إرسال', style: GoogleFonts.tajawal(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF1E7E34))),
+                              Text(
+                                'إرسال',
+                                style: GoogleFonts.alexandria(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? AppColors.darkPrimary : const Color(0xFF1E7E34),
+                                ),
+                              ),
                             ],
                           ),
                         ),

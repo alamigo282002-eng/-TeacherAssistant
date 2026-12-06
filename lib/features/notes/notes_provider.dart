@@ -1,55 +1,82 @@
 import 'package:flutter/foundation.dart';
-import '../../core/services/notification_service.dart';
 import '../../data/models/note_model.dart';
 import '../../data/repositories/note_repository.dart';
 
 class NotesProvider extends ChangeNotifier {
   final NoteRepository _noteRepo;
-  final NotificationService _notificationService;
 
   NotesProvider({
     NoteRepository? noteRepo,
-    NotificationService? notificationService,
-  })  : _noteRepo = noteRepo ?? NoteRepository(),
-        _notificationService = notificationService ?? NotificationService();
+  })  : _noteRepo = noteRepo ?? NoteRepository();
 
   List<NoteModel> _notes = [];
   bool _loading = false;
-  String _activeCategory = 'class'; // class, reminders, general
+  String _activeCategory = 'all'; // all, pinned, student, group, general, class
+  String? _selectedStudentId;
+  String? _selectedGroupId;
+  String? _selectedTag;
   String _searchQuery = '';
   String? _error;
 
   List<NoteModel> get notes => _notes;
   bool get loading => _loading;
   String get activeCategory => _activeCategory;
+  String? get selectedStudentId => _selectedStudentId;
+  String? get selectedGroupId => _selectedGroupId;
+  String? get selectedTag => _selectedTag;
   String get searchQuery => _searchQuery;
   String? get error => _error;
 
+  bool get hasActiveFilters =>
+      _activeCategory != 'all' ||
+      _selectedStudentId != null ||
+      _selectedGroupId != null ||
+      (_selectedTag != null && _selectedTag != 'all') ||
+      _searchQuery.isNotEmpty;
+
   List<NoteModel> get filteredNotes {
     return _notes.where((note) {
-      // Category filter
-      bool matchesCategory = true;
-      if (_activeCategory == 'class') {
-        matchesCategory = note.type == 'group' || note.type == 'student';
-      } else if (_activeCategory == 'reminders') {
-        matchesCategory = note.reminderEnabled;
-      } else if (_activeCategory == 'general') {
-        matchesCategory = note.type == 'general' || (note.type != 'group' && note.type != 'student' && !note.reminderEnabled);
+      // 1. Category / Type filter
+      if (_activeCategory == 'pinned' && !note.isPinned) return false;
+      if (_activeCategory == 'student' && note.type != 'student') return false;
+      if (_activeCategory == 'group' && note.type != 'group') return false;
+      if (_activeCategory == 'general' && note.type != 'general' && note.type == 'student') return false;
+      if (_activeCategory == 'general' && note.type != 'general' && note.type == 'group') return false;
+      if (_activeCategory == 'class' && note.type != 'group' && note.type != 'student') return false;
+
+      // 2. Target specific filters
+      if (_selectedStudentId != null && (note.type != 'student' || note.targetId != _selectedStudentId)) {
+        return false;
+      }
+      if (_selectedGroupId != null && (note.type != 'group' || note.targetId != _selectedGroupId)) {
+        return false;
       }
 
-      // Search filter
-      bool matchesSearch = true;
+      // 3. Tag filter
+      if (_selectedTag != null && _selectedTag != 'all' && note.category != _selectedTag) {
+        return false;
+      }
+
+      // 4. Search query
       if (_searchQuery.isNotEmpty) {
-        matchesSearch = note.content.toLowerCase().contains(_searchQuery.toLowerCase());
+        final q = _searchQuery.toLowerCase();
+        final matches = note.content.toLowerCase().contains(q);
+        if (!matches) return false;
       }
 
-      return matchesCategory && matchesSearch;
+      return true;
     }).toList();
   }
 
+  List<NoteModel> get pinnedNotes => filteredNotes.where((n) => n.isPinned).toList();
+  List<NoteModel> get unpinnedNotes => filteredNotes.where((n) => !n.isPinned).toList();
+
+  int get allNotesCount => _notes.length;
+  int get pinnedNotesCount => _notes.where((n) => n.isPinned).length;
+  int get studentNotesCount => _notes.where((n) => n.type == 'student').length;
+  int get groupNotesCount => _notes.where((n) => n.type == 'group').length;
   int get classNotesCount => _notes.where((n) => n.type == 'group' || n.type == 'student').length;
-  int get remindersNotesCount => _notes.where((n) => n.reminderEnabled).length;
-  int get generalNotesCount => _notes.where((n) => n.type == 'general' || (n.type != 'group' && n.type != 'student' && !n.reminderEnabled)).length;
+  int get generalNotesCount => _notes.where((n) => n.type == 'general' || (n.type != 'group' && n.type != 'student')).length;
 
   Future<void> loadNotes({bool silent = false}) async {
     if (!silent) {
@@ -76,6 +103,48 @@ class NotesProvider extends ChangeNotifier {
     }
   }
 
+  void setFilterStudent(String? studentId) {
+    if (_selectedStudentId != studentId) {
+      _selectedStudentId = studentId;
+      if (studentId != null) {
+        _selectedGroupId = null;
+        if (_activeCategory == 'general' || _activeCategory == 'group') {
+          _activeCategory = 'all';
+        }
+      }
+      notifyListeners();
+    }
+  }
+
+  void setFilterGroup(String? groupId) {
+    if (_selectedGroupId != groupId) {
+      _selectedGroupId = groupId;
+      if (groupId != null) {
+        _selectedStudentId = null;
+        if (_activeCategory == 'general' || _activeCategory == 'student') {
+          _activeCategory = 'all';
+        }
+      }
+      notifyListeners();
+    }
+  }
+
+  void setFilterTag(String? tag) {
+    if (_selectedTag != tag) {
+      _selectedTag = tag;
+      notifyListeners();
+    }
+  }
+
+  void resetFilters() {
+    _activeCategory = 'all';
+    _selectedStudentId = null;
+    _selectedGroupId = null;
+    _selectedTag = null;
+    _searchQuery = '';
+    notifyListeners();
+  }
+
   void setSearchQuery(String query) {
     if (_searchQuery == query) return;
     _searchQuery = query;
@@ -85,9 +154,6 @@ class NotesProvider extends ChangeNotifier {
   Future<bool> addNote(NoteModel note) async {
     try {
       await _noteRepo.insert(note);
-      if (note.reminderEnabled && note.reminderTime != null) {
-        _scheduleNoteReminder(note);
-      }
       _notes.insert(0, note);
       notifyListeners();
       return true;
@@ -101,11 +167,6 @@ class NotesProvider extends ChangeNotifier {
   Future<bool> updateNote(NoteModel note) async {
     try {
       await _noteRepo.update(note);
-      if (note.reminderEnabled && note.reminderTime != null) {
-        _scheduleNoteReminder(note);
-      } else {
-        _cancelNoteReminder(note);
-      }
       final idx = _notes.indexWhere((n) => n.id == note.id);
       if (idx != -1) {
         _notes[idx] = note;
@@ -123,10 +184,6 @@ class NotesProvider extends ChangeNotifier {
 
   Future<bool> deleteNote(String id) async {
     try {
-      final note = _notes.where((n) => n.id == id).firstOrNull;
-      if (note != null && note.reminderEnabled) {
-        _cancelNoteReminder(note);
-      }
       await _noteRepo.delete(id);
       _notes.removeWhere((n) => n.id == id);
       notifyListeners();
@@ -152,21 +209,5 @@ class NotesProvider extends ChangeNotifier {
       _error = e.toString();
       notifyListeners();
     }
-  }
-
-  void _scheduleNoteReminder(NoteModel note) {
-    if (note.reminderTime == null) return;
-    final notifId = note.id.hashCode.abs();
-    _notificationService.scheduleNotification(
-      id: notifId,
-      title: 'تذكير بملاحظة 📝',
-      body: note.content.length > 80 ? '${note.content.substring(0, 80)}...' : note.content,
-      scheduledDate: note.reminderTime!,
-    );
-  }
-
-  void _cancelNoteReminder(NoteModel note) {
-    final notifId = note.id.hashCode.abs();
-    _notificationService.cancelNotification(notifId);
   }
 }

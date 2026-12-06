@@ -70,6 +70,27 @@ class AppStrings {
   static const List<String> days = [saturday, sunday, monday, tuesday, wednesday, thursday, friday];
   static const List<String> arabicDays = days;
 
+  static String arabicDayFromWeekday(int weekday) {
+    switch (weekday) {
+      case DateTime.saturday:
+        return saturday;
+      case DateTime.sunday:
+        return sunday;
+      case DateTime.monday:
+        return monday;
+      case DateTime.tuesday:
+        return tuesday;
+      case DateTime.wednesday:
+        return wednesday;
+      case DateTime.thursday:
+        return thursday;
+      case DateTime.friday:
+        return friday;
+      default:
+        return saturday;
+    }
+  }
+
   // Students
   static const String students = 'الطلاب';
   static const String addStudent = 'إضافة طالب';
@@ -100,7 +121,7 @@ class AppStrings {
   // Attendance
   static const String attendance = 'الحضور';
   static const String saveAttendance = 'حفظ الحضور';
-  static const String attendanceSaved = '✅ تم حفظ الحضور';
+  static const String attendanceSaved = 'تم حفظ الحضور';
   static const String present = 'حاضر';
   static const String absent = 'غائب';
   static const String homeworkDone = 'عمل الواجب';
@@ -145,7 +166,7 @@ class AppStrings {
   // Schedule
   static const String schedule = 'الجدول';
   static const String today = 'اليوم';
-  static const String noScheduledSessions = '☕ لا توجد حصص مجدولة في هذا اليوم';
+  static const String noScheduledSessions = 'لا توجد حصص مجدولة في هذا اليوم';
   static const String allDays = 'الكل';
 
   // Reports
@@ -155,16 +176,7 @@ class AppStrings {
   static const String shareReport = 'مشاركة التقرير';
   static const String attendanceTable = 'جدول الحضور';
   static const String examResults = 'نتائج الاختبارات';
-  static const String reportGenerated = '✅ تم إنشاء التقرير';
-
-  // Notifications
-  static const String notifications = 'التنبيهات';
-  static const String sessionReminder = 'تذكير الحصة';
-  static const String absenceSummary = 'ملخص الغياب';
-  static const String paymentReminder = 'تذكير الدفع';
-  static const String sessionReminderMsg = 'مجموعة {group} بعد 10 دقائق - 📍 {location}';
-  static const String absenceSummaryMsg = 'ملخص الغياب: {count} طلاب غائبين اليوم';
-  static const String paymentReminderMsg = 'تذكير: {count} طلاب متأخرين في دفع الاشتراك';
+  static const String reportGenerated = 'تم إنشاء التقرير';
 
   // Points
   static const String points = 'النقاط';
@@ -175,14 +187,8 @@ class AppStrings {
   static const String settings = 'الإعدادات';
   static const String teacherName = 'اسم المعلم';
   static const String darkMode = 'الوضع الداكن';
-  static const String notificationSettings = 'إعدادات التنبيهات';
-  static const String backup = 'النسخ الاحتياطي';
-  static const String restore = 'الاستعادة';
   static const String exportData = 'تصدير البيانات';
   static const String aboutApp = 'عن التطبيق';
-  static const String backupSuccess = '✅ تم حفظ النسخة الاحتياطية';
-  static const String restoreSuccess = '✅ تم استعادة البيانات';
-  static const String confirmRestore = 'هل أنت متأكد؟ سيتم استبدال جميع البيانات الحالية.';
   static const String version = 'الإصدار 1.0.0';
 
   // Onboarding

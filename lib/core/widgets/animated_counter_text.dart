@@ -3,7 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../utils/arabic_numbers.dart';
 
 /// ويدجت عداد رقمي متحرك يقوم بعد الأرقام تصاعدياً بسلاسة 60fps
-/// ملاحظة: يُفضل استخدام خط Tajawal للأرقام العربية بدلاً من Changa لأن ٠ بتظهر كنقطة في Changa
+/// ملاحظة: يستخدم خط الأرقام الرسمي IBM Plex Sans Arabic (دليل الهوية ص 05)
+/// لأن الأرقام العربية (٠١٢٣) تظهر بنقطة في Changa
 class AnimatedCounterText extends StatelessWidget {
   final int count;
   final TextStyle? style;
@@ -55,10 +56,11 @@ class AnimatedCounterText extends StatelessWidget {
   }
 
   /// Ensures numbers use a clear font that renders Arabic-Indic digits properly
+  /// (IBM Plex Sans Arabic — خط الأرقام في دليل الهوية البصرية 2026، ص 05).
   TextStyle? _ensureClearFont(TextStyle? original) {
-    if (original == null) return GoogleFonts.tajawal(fontWeight: FontWeight.bold);
-    // Override fontFamily to Tajawal for clear Arabic digit rendering
-    return GoogleFonts.tajawal(
+    if (original == null) return GoogleFonts.ibmPlexSansArabic(fontWeight: FontWeight.bold);
+    // Override fontFamily to IBM Plex Sans Arabic for clear Arabic digit rendering
+    return GoogleFonts.ibmPlexSansArabic(
       fontSize: original.fontSize,
       fontWeight: original.fontWeight,
       color: original.color,

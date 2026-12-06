@@ -55,6 +55,7 @@ class ActivityLogProvider extends ChangeNotifier {
     String? entityId,
     String? entityType,
     String? extraData,
+    bool replaceExisting = false,
   }) async {
     await _repo.log(
       actionType: actionType,
@@ -63,6 +64,7 @@ class ActivityLogProvider extends ChangeNotifier {
       entityId: entityId,
       entityType: entityType,
       extraData: extraData,
+      replaceExisting: replaceExisting,
     );
     loadLogs(silent: true);
   }

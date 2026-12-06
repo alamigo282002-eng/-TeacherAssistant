@@ -7,6 +7,7 @@
 ## ابدأ من هنا
 
 - الخطة الحالية: `@CURRENT_TASK.md`.
+- نظام التصميم ومعايير Anti-AI-Slop: `@DESIGN_SYSTEM.md`.
 - المعمارية: `@docs/ARCHITECTURE.md`.
 - المخطط والعلاقات: `@docs/DATABASE_SCHEMA.md`.
 - الشاشات: `@docs/SCREENS.md`.
@@ -22,8 +23,8 @@
 ## بعد أي تعديل
 
 ```bash
-C:/flutter/bin/flutter analyze
-C:/flutter/bin/flutter test
+C:\flutter\bin\flutter.bat analyze
+C:\flutter\bin\flutter.bat test
 ```
 
 - وثّق الفشل القائم بدل إخفائه.

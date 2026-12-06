@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_scale_button.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../data/models/group_model.dart';
 
 class WhatsAppQrDialog extends StatelessWidget {
@@ -76,7 +77,7 @@ class WhatsAppQrDialog extends StatelessWidget {
 
           Text(
             group.name,
-            style: GoogleFonts.tajawal(
+            style: GoogleFonts.alexandria(
               fontSize: 14,
               fontWeight: FontWeight.bold,
               color: AppColors.primary,
@@ -107,11 +108,11 @@ class WhatsAppQrDialog extends StatelessWidget {
                     backgroundColor: Colors.white,
                     eyeStyle: const QrEyeStyle(
                       eyeShape: QrEyeShape.square,
-                      color: Color(0xFF0D6E6E),
+                      color: AppColors.lightPrimary,
                     ),
                     dataModuleStyle: const QrDataModuleStyle(
                       dataModuleShape: QrDataModuleShape.circle,
-                      color: Color(0xFF1E293B),
+                      color: AppColors.lightPrimary,
                     ),
                   )
                 : Container(
@@ -121,7 +122,7 @@ class WhatsAppQrDialog extends StatelessWidget {
                     child: Text(
                       'لا يوجد رابط واتساب مسجل للمجموعة',
                       textAlign: TextAlign.center,
-                      style: GoogleFonts.tajawal(fontSize: 13, color: AppColors.muted),
+                      style: GoogleFonts.alexandria(fontSize: 13, color: isDark ? AppColors.darkMuted : AppColors.muted),
                     ),
                   ),
           ),
@@ -131,7 +132,7 @@ class WhatsAppQrDialog extends StatelessWidget {
           Text(
             'وجّه كاميرا هاتف الطالب أو ولي الأمر لمسح الكود والانضمام فوراً',
             textAlign: TextAlign.center,
-            style: GoogleFonts.tajawal(
+            style: GoogleFonts.alexandria(
               fontSize: 12,
               color: isDark ? AppColors.darkMuted : AppColors.muted,
             ),
@@ -148,13 +149,14 @@ class WhatsAppQrDialog extends StatelessWidget {
                     if (link.isNotEmpty) {
                       await SharePlus.instance.share(
                         ShareParams(
-                          text: '📌 رابط الانضمام لجروب ${group.name} على واتساب:\n$link',
+                          text: 'رابط الانضمام لجروب ${group.name} على واتساب:\n$link',
                           subject: 'جروب واتساب ${group.name}',
                         ),
                       );
                     } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('يرجى إضافة رابط الواتساب أولاً', style: GoogleFonts.tajawal())),
+                      AppToast.showWarning(
+                        context,
+                        'يرجى إضافة رابط الواتساب أولاً',
                       );
                     }
                   },
@@ -171,7 +173,7 @@ class WhatsAppQrDialog extends StatelessWidget {
                         const SizedBox(width: 6),
                         Text(
                           'مشاركة الرابط',
-                          style: GoogleFonts.tajawal(
+                          style: GoogleFonts.alexandria(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
                             color: AppColors.primary,
@@ -202,14 +204,14 @@ class WhatsAppQrDialog extends StatelessWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.chat_bubble_outline_rounded, color: Colors.white, size: 18),
+                        const Icon(Icons.chat_bubble_outline_rounded, color: Color(0xFF02120B), size: 18),
                         const SizedBox(width: 6),
                         Text(
                           'فتح في واتساب',
-                          style: GoogleFonts.tajawal(
+                          style: GoogleFonts.alexandria(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            color: const Color(0xFF02120B),
                           ),
                         ),
                       ],

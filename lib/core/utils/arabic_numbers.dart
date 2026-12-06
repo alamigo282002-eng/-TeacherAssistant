@@ -26,12 +26,17 @@ class ArabicNumbers {
     return buffer.toString();
   }
 
-  /// Formats currency in EGP with Arabic digits: "١٥٠ ج.م"
-  static String formatCurrency(num amount) {
+  /// Formats a number with thousand separators in Eastern Arabic digits: "٥٠٠,٠٠٠"
+  static String formatGroupedNumber(num amount) {
     final formatted = amount == amount.roundToDouble()
-        ? amount.toInt().toString()
+        ? NumberFormat('#,##0', 'en_US').format(amount.toInt())
         : NumberFormat('#,##0.##', 'en_US').format(amount);
-    return '${convert(formatted)} ج.م';
+    return convert(formatted);
+  }
+
+  /// Formats currency in EGP with thousand separators and Arabic digits: "١٥٠ ج.م", "٥٠٠,٠٠٠ ج.م"
+  static String formatCurrency(num amount) {
+    return '${formatGroupedNumber(amount)} ج.م';
   }
 
   /// Formats percentage: "٨٥٪"
@@ -54,20 +59,42 @@ class ArabicNumbers {
     return '${convert(hour)}:${convert(minuteStr)} $period';
   }
 
-  /// Formats HH:mm string (like "17:00") into 12-hour Arabic string (like "٥:٠٠ م")
+  /// Formats HH:mm string (like "17:00" or "07:30 م") into 12-hour Arabic string (like "٥:٠٠ م")
   static String formatTime12(String timeStr) {
     if (timeStr.isEmpty) return '';
-    final parts = timeStr.split(':');
-    if (parts.length < 2) return convert(timeStr);
+    final trimmed = timeStr.trim();
+
+    // Check if time already contains explicit Arabic/English AM/PM period
+    final hasPm = trimmed.contains('م') || trimmed.toUpperCase().contains('PM');
+    final hasAm = trimmed.contains('ص') || trimmed.toUpperCase().contains('AM');
+
+    // Extract digits for hour and minute
+    final digitsOnly = trimmed.replaceAll(RegExp(r'[^\d:]'), '');
+    final parts = digitsOnly.split(':');
+    if (parts.length < 2) return convert(trimmed);
+
     int hour = int.tryParse(parts[0]) ?? 0;
-    final min = parts[1];
-    final isPm = hour >= 12;
-    if (hour == 0) {
-      hour = 12;
-    } else if (hour > 12) {
-      hour -= 12;
+    final min = parts[1].padLeft(2, '0');
+
+    String period;
+    if (hasPm) {
+      period = 'م';
+      if (hour == 0) hour = 12;
+      if (hour > 12) hour -= 12;
+    } else if (hasAm) {
+      period = 'ص';
+      if (hour == 0) hour = 12;
+      if (hour > 12) hour -= 12;
+    } else {
+      final isPm = hour >= 12;
+      if (hour == 0) {
+        hour = 12;
+      } else if (hour > 12) {
+        hour -= 12;
+      }
+      period = isPm ? 'م' : 'ص';
     }
-    final period = isPm ? 'م' : 'ص';
+
     return '${convert(hour)}:${convert(min)} $period';
   }
 
@@ -85,4 +112,23 @@ class ArabicNumbers {
     if (count >= 3 && count <= 10) return '$countStr طلاب';
     return '$countStr طالب';
   }
+
+  /// Formats group count with accurate Arabic grammar:
+  /// 0 -> "٠ مجموعة"
+  /// 1 -> "مجموعة واحدة"
+  /// 2 -> "مجموعتان"
+  /// 3-10 -> "٣ مجموعات" .. "١٠ مجموعات"
+  /// 11+ -> "١١ مجموعة"
+  static String formatGroupsCount(int count) {
+    final countStr = convert(count);
+    if (count == 0) return '$countStr مجموعة';
+    if (count == 1) return 'مجموعة واحدة';
+    if (count == 2) return 'مجموعتان';
+    if (count >= 3 && count <= 10) return '$countStr مجموعات';
+    return '$countStr مجموعة';
+  }
+}
+
+extension ArabicNumbersExtension on num {
+  String toArabicDigits() => ArabicNumbers.convert(this);
 }

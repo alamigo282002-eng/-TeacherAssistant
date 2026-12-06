@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/theme/app_theme.dart';
-import '../../core/utils/arabic_numbers.dart';
+import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/confirmation_dialog.dart';
 import '../../data/models/note_model.dart';
 import '../groups/groups_provider.dart';
 import '../students/students_provider.dart';
+import 'note_colors.dart';
 import 'notes_provider.dart';
 
 class AddNoteScreen extends StatefulWidget {
@@ -40,20 +41,14 @@ class _AddNoteScreenState extends State<AddNoteScreen> {
   bool _isPinned = false;
   String _selectedCategory = 'general';
 
-  bool _reminderEnabled = false;
-  String _reminderTimingType = 'specific_time';
-  DateTime _reminderDateTime = DateTime.now().add(const Duration(hours: 1));
-  String? _reminderGroupId;
-
   bool _saving = false;
 
-  final List<Map<String, String>> _palette = const [
-    {'hex': '#FEF3C7', 'name': 'أصفر كلاسيكي'},
-    {'hex': '#DCFCE7', 'name': 'أخضر نعناعي'},
-    {'hex': '#DBEAFE', 'name': 'أزرق سماوي'},
-    {'hex': '#FCE7F3', 'name': 'وردي هادئ'},
-    {'hex': '#EDE9FE', 'name': 'بنفسجي لافندر'},
-    {'hex': '#F3F4F6', 'name': 'رمادي حيادي'},
+  final List<Map<String, dynamic>> _categories = const [
+    {'id': 'general', 'label': 'عام وخاطرة', 'icon': Icons.lightbulb_outline_rounded, 'color': Color(0xFFF59E0B)},
+    {'id': 'urgent', 'label': 'عاجل وهام', 'icon': Icons.error_outline_rounded, 'color': Color(0xFFEF4444)},
+    {'id': 'homework', 'label': 'واجب ومتابعة', 'icon': Icons.assignment_outlined, 'color': Color(0xFF3B82F6)},
+    {'id': 'exam', 'label': 'اختبار', 'icon': Icons.quiz_outlined, 'color': Color(0xFF8B5CF6)},
+    {'id': 'behavior', 'label': 'سلوك وانضباط', 'icon': Icons.stars_rounded, 'color': Color(0xFF10B981)},
   ];
 
   NoteModel? get activeNote => widget.editingNote ?? widget.existingNote;
@@ -68,12 +63,6 @@ class _AddNoteScreenState extends State<AddNoteScreen> {
       _selectedColor = note.color;
       _isPinned = note.isPinned;
       _selectedCategory = note.category;
-      _reminderEnabled = note.reminderEnabled;
-      if (note.reminderTime != null) {
-        _reminderDateTime = note.reminderTime!;
-      }
-      _reminderTimingType = note.reminderTimingType ?? 'specific_time';
-      _reminderGroupId = note.reminderGroupId;
 
       if (note.type == 'student') {
         _selectedStudentId = note.targetId;
@@ -102,15 +91,18 @@ class _AddNoteScreenState extends State<AddNoteScreen> {
     super.dispose();
   }
 
-  Color _parseColor(String hex) {
-    try {
-      final buffer = StringBuffer();
-      if (hex.length == 6 || hex.length == 7) buffer.write('ff');
-      buffer.write(hex.replaceFirst('#', ''));
-      return Color(int.parse(buffer.toString(), radix: 16));
-    } catch (_) {
-      return const Color(0xFFFEF3C7);
-    }
+  bool _isDirty() {
+    final originalContent = activeNote?.content ?? '';
+    final originalCategory = activeNote?.category ?? 'general';
+    final originalColor = activeNote?.color ?? '#FEF3C7';
+    final originalPinned = activeNote?.isPinned ?? false;
+
+    if (_contentController.text.trim() != originalContent.trim()) return true;
+    if (_selectedCategory != originalCategory) return true;
+    if (_selectedColor != originalColor) return true;
+    if (_isPinned != originalPinned) return true;
+
+    return false;
   }
 
   @override
@@ -122,92 +114,160 @@ class _AddNoteScreenState extends State<AddNoteScreen> {
     final students = studentsP.allStudents;
     final groups = groupsP.groups;
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
+    final noteBgColor = NotePalette.getBgColor(_selectedColor, isDark);
+    final noteBorderColor = NotePalette.getBorderColor(_selectedColor, isDark, isPinned: _isPinned);
+    final noteTextColor = NotePalette.getTextColor(_selectedColor, isDark);
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        if (!_isDirty()) {
+          Navigator.of(context).pop();
+          return;
+        }
+        final shouldLeave = await ConfirmationDialog.show(
+          context,
+          title: 'تجاهل التغييرات؟',
+          message: 'لديك ملاحظة لم تحفظها بعد. هل تريد بالتأكيد الخروج دون حفظ؟',
+          confirmLabel: 'تجاهل والرجوع',
+          danger: true,
+        );
+        if (shouldLeave == true && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: isDark ? AppColors.darkBg : AppColors.lightBg,
+        appBar: AppBar(
         title: Text(
-          activeNote != null ? 'تعديل الملاحظة' : 'تدوين ملاحظة جديدة',
+          activeNote != null ? 'تعديل الملاحظة' : 'تدوين ملاحظة',
           style: GoogleFonts.changa(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         actions: [
           IconButton(
             icon: Icon(
               _isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-              color: _isPinned ? AppColors.orange : null,
+              color: _isPinned
+                  ? const Color(0xFFF59E0B)
+                  : (isDark ? AppColors.darkMuted : AppColors.lightMuted),
             ),
-            tooltip: _isPinned ? 'مثبتة بالأعلى' : 'تثبيت للأعلى',
+            tooltip: _isPinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى',
             onPressed: () => setState(() => _isPinned = !_isPinned),
           ),
-          IconButton(
-            icon: _saving
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: _saving
+                ? const Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFF3EBD6)),
+                    ),
                   )
-                : const Icon(Icons.check_rounded),
-            tooltip: 'حفظ',
-            onPressed: _saving ? null : _saveNote,
+                : TextButton(
+                    onPressed: _saveNote,
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFF3EBD6),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    ),
+                    child: Text(
+                      'حفظ',
+                      style: GoogleFonts.changa(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                  ),
           ),
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 1. Note Type Selector (عام / طالب / مجموعة)
+            // 1. Note Type Selector (Minimalist 3 Segments)
             Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : Colors.white,
+                color: isDark ? AppColors.darkCard : AppColors.lightCard,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  width: 1,
+                ),
               ),
               child: Row(
                 children: [
-                  _buildTypeTab('general', '💡 عامة وخواطر', Icons.lightbulb_outline_rounded),
-                  _buildTypeTab('student', '👨‍🎓 خاصة بطالب', Icons.school_rounded),
-                  _buildTypeTab('group', '👥 خاصة بمجموعة', Icons.groups_rounded),
+                  _buildTypeTab('general', 'عامة وخواطر', isDark),
+                  _buildTypeTab('student', 'طالب', isDark),
+                  _buildTypeTab('group', 'مجموعة', isDark),
                 ],
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
 
-            // 2. Conditional Target Dropdown (Student / Group)
+            // 2. Conditional Target Selector (Student / Group)
             if (_noteType == 'student') ...[
-              _buildDropdownContainer(
+              _buildTargetSelector(
                 isDark: isDark,
+                title: 'الطالب المعني بالملاحظة',
+                icon: Icons.person_rounded,
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
                     isExpanded: true,
+                    dropdownColor: isDark ? AppColors.darkCard : AppColors.lightCard,
                     value: _selectedStudentId,
-                    hint: Text('اختر الطالب المعني بالملاحظة...', style: GoogleFonts.tajawal(color: AppColors.muted)),
+                    hint: Text(
+                      'اختر الطالب...',
+                      style: GoogleFonts.alexandria(
+                        fontSize: 13.5,
+                        color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
+                      ),
+                    ),
                     items: students.map((s) {
                       return DropdownMenuItem<String>(
                         value: s.id,
-                        child: Text(s.name, style: GoogleFonts.tajawal(fontSize: 14)),
+                        child: Text(
+                          s.name,
+                          style: GoogleFonts.alexandria(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? AppColors.darkText : AppColors.lightInk,
+                          ),
+                        ),
                       );
                     }).toList(),
                     onChanged: (val) => setState(() => _selectedStudentId = val),
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
             ] else if (_noteType == 'group') ...[
-              _buildDropdownContainer(
+              _buildTargetSelector(
                 isDark: isDark,
+                title: 'المجموعة المعنية بالملاحظة',
+                icon: Icons.groups_rounded,
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
                     isExpanded: true,
+                    dropdownColor: isDark ? AppColors.darkCard : AppColors.lightCard,
                     value: _selectedGroupId,
-                    hint: Text('اختر المجموعة المعنية بالملاحظة...', style: GoogleFonts.tajawal(color: AppColors.muted)),
+                    hint: Text(
+                      'اختر المجموعة...',
+                      style: GoogleFonts.alexandria(
+                        fontSize: 13.5,
+                        color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
+                      ),
+                    ),
                     items: groups.map((g) {
                       return DropdownMenuItem<String>(
                         value: g.id,
                         child: Text(
-                          g.name + (g.subject != null ? ' (📖 ${g.subject})' : ''),
-                          style: GoogleFonts.tajawal(fontSize: 14),
+                          g.name + (g.subject != null ? ' - ${g.subject}' : ''),
+                          style: GoogleFonts.alexandria(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? AppColors.darkText : AppColors.lightInk,
+                          ),
                         ),
                       );
                     }).toList(),
@@ -215,84 +275,132 @@ class _AddNoteScreenState extends State<AddNoteScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
             ],
 
-            // 3. Note Content Text Box
+            // 3. Category Selector Chips (Minimalist Solid Chips)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: _categories.map((cat) {
+                  final isSelected = _selectedCategory == cat['id'];
+                  final Color catColor = cat['color'] as Color;
+                  return Padding(
+                    padding: const EdgeInsets.only(left: 6, bottom: 8),
+                    child: GestureDetector(
+                      onTap: () => setState(() => _selectedCategory = cat['id']!),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? (isDark ? const Color(0xFF133224) : AppColors.lightBg)
+                              : (isDark ? AppColors.darkCard : AppColors.lightCard),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isSelected
+                                ? catColor
+                                : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                            width: isSelected ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              cat['icon'] as IconData,
+                              size: 14,
+                              color: isSelected ? catColor : (isDark ? AppColors.darkMuted : AppColors.lightMuted),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              cat['label'] as String,
+                              style: GoogleFonts.alexandria(
+                                fontSize: 12,
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                color: isSelected
+                                    ? (isDark ? AppColors.darkText : AppColors.lightInk)
+                                    : (isDark ? AppColors.darkMuted : AppColors.lightMuted),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 4),
+
+            // 4. Note Content Writing Box (Solid colored card with generous padding)
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: isDark ? AppColors.darkCard : _parseColor(_selectedColor),
+                color: noteBgColor,
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
-                  color: isDark ? AppColors.darkBorder : _parseColor(_selectedColor).withValues(alpha: 0.8),
+                  color: noteBorderColor,
+                  width: _isPinned ? 1.8 : 1.2,
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_isPinned)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.push_pin_rounded, size: 14, color: Color(0xFFF59E0B)),
+                          const SizedBox(width: 4),
+                          Text(
+                            'ملاحظة مثبتة في الأعلى',
+                            style: GoogleFonts.alexandria(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: const Color(0xFFF59E0B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  TextField(
+                    controller: _contentController,
+                    maxLines: 7,
+                    minLines: 5,
+                    style: GoogleFonts.alexandria(
+                      fontSize: 14.5,
+                      height: 1.6,
+                      color: noteTextColor,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'اكتب نص الملاحظة هنا...\n(مثال: متابعة مستوى الطالب في الواجبات، أو أفكار لتطوير الحصة القادمة)',
+                      hintStyle: GoogleFonts.alexandria(
+                        color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
+                        fontSize: 13.5,
+                      ),
+                      border: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                    ),
                   ),
                 ],
               ),
-              child: TextField(
-                controller: _contentController,
-                maxLines: 8,
-                style: GoogleFonts.tajawal(
-                  fontSize: 15,
-                  height: 1.5,
-                  color: isDark ? AppColors.darkText : const Color(0xFF1E293B),
-                ),
-                decoration: InputDecoration(
-                  hintText: 'اكتب نص الملاحظة هنا بكل حرية...\n(مثال: مراجعة واجبات الفصل، أو متابعة مستوى الطالب في النحو)',
-                  hintStyle: GoogleFonts.tajawal(
-                    color: isDark ? AppColors.darkMuted : AppColors.muted,
-                    fontSize: 14,
-                  ),
-                  border: InputBorder.none,
-                ),
-              ),
             ),
             const SizedBox(height: 16),
 
-            // 4. Color Palette
-            Text(
-              'لون بطاقة الملاحظة',
-              style: GoogleFonts.changa(fontSize: 13, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: _palette.map((p) {
-                final isSelected = _selectedColor == p['hex'];
-                final c = _parseColor(p['hex']!);
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedColor = p['hex']!),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: c,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isSelected ? AppColors.primary : Colors.grey.withValues(alpha: 0.4),
-                        width: isSelected ? 3 : 1,
-                      ),
-                    ),
-                    child: isSelected ? const Icon(Icons.check_rounded, size: 20, color: AppColors.primary) : null,
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 16),
-
-            // 5. Smart Reminder Section
+            // 5. Solid Color Swatches (Minimalist Dots)
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: Theme.of(context).cardColor,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
+                color: isDark ? AppColors.darkCard : AppColors.lightCard,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  width: 1,
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -300,100 +408,164 @@ class _AddNoteScreenState extends State<AddNoteScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.alarm_rounded, color: AppColors.orange, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            'تذكير ذكي بالإشعار ⏰',
-                            style: GoogleFonts.changa(fontSize: 14, fontWeight: FontWeight.bold),
-                          ),
-                        ],
+                      Text(
+                        'لون بطاقة الملاحظة',
+                        style: GoogleFonts.alexandria(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.darkText : AppColors.lightInk,
+                        ),
                       ),
-                      Switch(
-                        value: _reminderEnabled,
-                        activeThumbColor: AppColors.primary,
-                        onChanged: (val) => setState(() => _reminderEnabled = val),
+                      Text(
+                        NotePalette.getItem(_selectedColor).name,
+                        style: GoogleFonts.alexandria(
+                          fontSize: 11.5,
+                          color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
+                        ),
                       ),
                     ],
                   ),
-                  if (_reminderEnabled) ...[
-                    const Divider(height: 20),
-                    InkWell(
-                      onTap: _pickDateTime,
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurface : const Color(0xFFF3F4F6),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'موعد التذكير:',
-                              style: GoogleFonts.tajawal(fontSize: 13, color: AppColors.muted),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: NotePalette.items.map((item) {
+                      final isSelected = _selectedColor.toUpperCase() == item.hex.toUpperCase();
+                      return GestureDetector(
+                        onTap: () => setState(() => _selectedColor = item.hex),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: isDark ? item.darkBg : item.lightBg,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: isSelected
+                                  ? (isDark ? AppColors.darkText : AppColors.lightPrimary)
+                                  : (isDark ? item.darkBorder : item.lightBorder),
+                              width: isSelected ? 2.5 : 1.2,
                             ),
-                            Text(
-                              ArabicNumbers.convert(DateFormat('yyyy/MM/dd - hh:mm a').format(_reminderDateTime)),
-                              style: GoogleFonts.changa(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary),
-                            ),
-                          ],
+                          ),
+                          child: isSelected
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  size: 18,
+                                  color: isDark ? AppColors.darkText : AppColors.lightPrimary,
+                                )
+                              : null,
                         ),
-                      ),
-                    ),
-                  ],
+                      );
+                    }).toList(),
+                  ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // 6. Pin Toggle Card
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCard : AppColors.lightCard,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  width: 1,
+                ),
+              ),
+              child: SwitchListTile(
+                value: _isPinned,
+                onChanged: (val) => setState(() => _isPinned = val),
+                activeThumbColor: const Color(0xFFF59E0B),
+                title: Text(
+                  'تثبيت الملاحظة في الأعلى',
+                  style: GoogleFonts.alexandria(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.darkText : AppColors.lightInk,
+                  ),
+                ),
+                subtitle: Text(
+                  'تظهر الملاحظة المثبتة في القسم الأول للرجوع إليها سريعاً',
+                  style: GoogleFonts.alexandria(
+                    fontSize: 11.5,
+                    color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
+                  ),
+                ),
+                secondary: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: _isPinned
+                        ? (isDark ? const Color(0xFF3B270F) : const Color(0xFFFEF3C7))
+                        : (isDark ? const Color(0xFF133224) : const Color(0x201A422F)),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.push_pin_rounded,
+                    size: 18,
+                    color: _isPinned
+                        ? const Color(0xFFF59E0B)
+                        : (isDark ? AppColors.darkMuted : AppColors.lightMuted),
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 24),
 
-            // 6. Save Button
-            ElevatedButton.icon(
+            // 7. Save Action Button
+            ElevatedButton(
               onPressed: _saving ? null : _saveNote,
-              icon: _saving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                    )
-                  : const Icon(Icons.save_rounded),
-              label: Text(
-                activeNote != null ? 'حفظ التعديلات' : 'حفظ الملاحظة',
-                style: GoogleFonts.changa(fontWeight: FontWeight.bold, fontSize: 15),
-              ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+                backgroundColor: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
+                foregroundColor: isDark ? AppColors.darkOnPrimary : const Color(0xFFF3EBD6),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                elevation: 0,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.check_circle_outline_rounded, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    activeNote != null ? 'حفظ التعديلات' : 'حفظ الملاحظة',
+                    style: GoogleFonts.changa(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
-  Widget _buildTypeTab(String id, String label, IconData icon) {
+  Widget _buildTypeTab(String id, String label, bool isDark) {
     final isSelected = _noteType == id;
     return Expanded(
       child: GestureDetector(
         onTap: () => setState(() => _noteType = id),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 9),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            color: isSelected ? AppColors.primary : Colors.transparent,
+            color: isSelected
+                ? (isDark ? AppColors.darkPrimary : AppColors.lightPrimary)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Center(
             child: Text(
               label,
-              style: GoogleFonts.tajawal(
+              style: GoogleFonts.alexandria(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                color: isSelected ? Colors.white : AppColors.muted,
+                color: isSelected
+                    ? const Color(0xFFF3EBD6)
+                    : (isDark ? AppColors.darkMuted : AppColors.lightMuted),
               ),
             ),
           ),
@@ -402,53 +574,39 @@ class _AddNoteScreenState extends State<AddNoteScreen> {
     );
   }
 
-  Widget _buildDropdownContainer({required bool isDark, required Widget child}) {
+  Widget _buildTargetSelector({
+    required bool isDark,
+    required String title,
+    required IconData icon,
+    required Widget child,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: isDark ? AppColors.darkCard : AppColors.lightCard,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          width: 1,
+        ),
       ),
-      child: child,
-    );
-  }
-
-  Future<void> _pickDateTime() async {
-    final pickedDate = await showDatePicker(
-      context: context,
-      initialDate: _reminderDateTime,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-    );
-    if (pickedDate == null || !mounted) return;
-
-    final pickedTime = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_reminderDateTime),
-      builder: (ctx, child) => MediaQuery(
-        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: false),
-        child: Directionality(textDirection: TextDirection.rtl, child: child!),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary),
+          const SizedBox(width: 10),
+          Expanded(child: child),
+        ],
       ),
     );
-    if (pickedTime == null || !mounted) return;
-
-    setState(() {
-      _reminderDateTime = DateTime(
-        pickedDate.year,
-        pickedDate.month,
-        pickedDate.day,
-        pickedTime.hour,
-        pickedTime.minute,
-      );
-    });
   }
 
   Future<void> _saveNote() async {
     final content = _contentController.text.trim();
     if (content.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('يرجى كتابة نص الملاحظة أولاً', style: GoogleFonts.tajawal())),
+      AppToast.showWarning(
+        context,
+        'يرجى كتابة نص الملاحظة أولاً',
+        belowAppBar: true,
       );
       return;
     }
@@ -470,10 +628,6 @@ class _AddNoteScreenState extends State<AddNoteScreen> {
       color: _selectedColor,
       isPinned: _isPinned,
       category: _selectedCategory,
-      reminderEnabled: _reminderEnabled,
-      reminderTime: _reminderEnabled ? _reminderDateTime : null,
-      reminderTimingType: _reminderTimingType,
-      reminderGroupId: _reminderGroupId,
       createdAt: activeNote?.createdAt ?? DateTime.now(),
       updatedAt: DateTime.now(),
     );
@@ -493,4 +647,3 @@ class _AddNoteScreenState extends State<AddNoteScreen> {
     }
   }
 }
-

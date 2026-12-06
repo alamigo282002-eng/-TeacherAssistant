@@ -5,11 +5,11 @@
 
 ## 1. ما هو المشروع؟
 
-تطبيق Flutter (Android + Web) لإدارة عمل المدرّس الخصوصي: مجموعات، طلاب، حضور، امتحانات، مدفوعات، تقارير، ملاحظات، إشعارات، نسخ احتياطي مشفّر.
+تطبيق Flutter (Android + Web) لإدارة عمل المدرّس الخصوصي: مجموعات، طلاب، حضور، امتحانات، شهادات، مصروفات، مدفوعات، تقارير، ملاحظات، سجل نشاطات، وسلة محذوفات.
 - اللغة والواجهة: عربية بالكامل، RTL.
 - المعمارية: `Provider` + `ChangeNotifier`، وطبقة `Repositories` فوق SQLite عبر `sqflite`.
-- قاعدة البيانات: `teacher_assistant.db` — الإصدار **2**، 19 جدولًا، WAL + Foreign Keys.
-- السحابة اختيارية: Firebase Auth/Firestore + Cloudflare Worker للاختبارات الأونلاين + Gemini لتوليد امتحانات PDF.
+- قاعدة البيانات: `teacher_assistant.db` — الإصدار **5**، 14 جدولًا (32 فهرسًا)، WAL + Foreign Keys.
+- السحابة اختيارية: Cloudflare Worker + D1 للاختبارات الأونلاين + Gemini لتوليد/استخراج امتحانات PDF (لا يوجد Firebase حاليًا).
 - المبدأ: **Offline-First** — كل العمليات الأساسية يجب أن تعمل دون إنترنت.
 
 Dart SDK: `^3.12.2` | نسخة التطبيق: `1.0.0+1` | التطبيق: `com.tutorly.app`
@@ -19,16 +19,16 @@ Dart SDK: `^3.12.2` | نسخة التطبيق: `1.0.0+1` | التطبيق: `com.
 Flutter غير موجود في `PATH` على جهاز التطوير الحالي؛ استخدم المسار الكامل:
 
 ```bash
-C:/flutter/bin/flutter analyze
-C:/flutter/bin/flutter test
-C:/flutter/bin/flutter run -d chrome
-C:/flutter/bin/flutter run -d <device-id>
-C:/flutter/bin/flutter build apk --release
-C:/flutter/bin/flutter build appbundle --release
+C:\flutter\bin\flutter.bat analyze --no-pub
+C:\flutter\bin\flutter.bat test --no-pub --reporter compact
+C:\flutter\bin\flutter.bat run -d chrome
+C:\flutter\bin\flutter.bat run -d <device-id>
+C:\flutter\bin\flutter.bat build apk --release
+C:\flutter\bin\flutter.bat build appbundle --release
 ```
 
-- `flutter test` **غير أخضر حاليًا**: 134 ناجح / 26 فاشل (23 منها بسبب ARCH-07). لا تفترض النجاح.
-- `flutter analyze` يعطي 26 ملاحظة (6 warnings + 20 info، صفر errors).
+- شغّل `flutter.bat` في Windows PowerShell (وليس `flutter` الذي يشير لسكربت Bash)، ولا تشغّل `analyze` و`test` بالتوازي حتى لا يتنازعا على `.dart_tool/`.
+- حالة الاختبارات الحالية موثّقة في `docs/KNOWN-ISSUES.md` (§16).
 - `flutter build appbundle` و`--analyze-size` **لم يُجرّبا** في التدقيق.
 - لا يوجد `build_runner` في المشروع؛ لا تشغّل code generation.
 
@@ -36,14 +36,14 @@ C:/flutter/bin/flutter build appbundle --release
 
 ```
 lib/
-  main.dart                 تهيئة Firebase (اختيارية) + الإشعارات + WorkManager
+  main.dart                 تهيئة النظام المحلي وتشغيل التطبيق (SharedPreferences + SQLite)
   app.dart                  MultiProvider + MaterialApp + الثيم + الحارس
   core/                     constants/ services/ utils/ theme/ widgets/
-  data/database/            database_helper.dart: DDL + migrations + export/import
+  data/database/            database_helper.dart: DDL + migrations + indexes (v5)
   data/models/              نماذج البيانات (toMap/fromMap/copyWith)
-  data/repositories/        14 Repository (المصدر الوحيد لـ SQL)
+  data/repositories/        11 Repository (المصدر الوحيد لـ SQL)
   features/<feature>/       الشاشات + widgets + <name>_provider.dart
-test/                       33 ملف اختبار
+test/                       52 ملف اختبار
 android/                    Manifest + التوقيع + الأصول
 cloudflare_worker_quiz.js   Worker + D1 للاختبارات الأونلاين
 ```
@@ -74,16 +74,15 @@ cloudflare_worker_quiz.js   Worker + D1 للاختبارات الأونلاين
 
 - ❌ حذف أو تعديل كود مصدري لأغراض التدقيق فقط.
 - ❌ مفاتيح/أسرار مكتوبة في المصدر.
-- ❌ استدعاء Firebase بشكل إلزامي داخل `Repositories` (المشكلة الحالية ARCH-07).
+- ❌ جعل أي عملية كتابة محلية تعتمد على خدمة سحابية أو إنترنت، أو كتابة SQL داخل الشاشات.
 - ❌ `catch (_) {}` يخفي أخطاء البيانات.
-- ❌ `DateTime.now().timeZoneName` لتهيئة `tz` (ليس IANA) — استخدم `flutter_timezone` أو اسمًا صريحًا.
 - ❌ تعديل `android/app/build.gradle.kts` للتوقيع بمفتاح debug في الإصدارات النهائية.
 - ❌ رفع APK/AAB أو `google-services.json` أو keystore إلى مستودع عام.
 
 ## 7. قبل ما تخلص (Definition of Done)
 
-- [ ] `C:/flutter/bin/flutter analyze` بلا أخطاء جديدة (التحذيرات الحالية معروفة).
-- [ ] `C:/flutter/bin/flutter test` — لا تكسر اختبارات ناجحة، ووثّق أي فشل قائم.
+- [ ] `C:\flutter\bin\flutter.bat analyze --no-pub` بلا أخطاء جديدة.
+- [ ] `C:\flutter\bin\flutter.bat test --no-pub` — كل الاختبارات ذات الصلة ناجحة، ووثّق أي فشل قائم.
 - [ ] اختبر التغيير على شاشة حقيقية/محاكي (وليس فقط قراءة كود).
 - [ ] تحقق من RTL + الوضع الداكن + أحجام الشاشات الصغيرة.
 - [ ] أي تغيير في DB له migration + فهرسة + تحديث `docs/DATABASE_SCHEMA.md`.
@@ -92,10 +91,11 @@ cloudflare_worker_quiz.js   Worker + D1 للاختبارات الأونلاين
 
 ## 8. مراجع سريعة
 
+- `DESIGN_SYSTEM.md` — معايير الأصالة ومنع التشويه البصري (Native Polish & Anti-AI-Slop Rules).
 - `docs/ARCHITECTURE.md` — الطبقات وتدفّق البيانات والقرارات.
 - `docs/DATABASE_SCHEMA.md` — الجداول والعلاقات والفهارس.
 - `docs/SCREENS.md` — خريطة الشاشات ومساراتها.
-- `docs/CONVENTIONS.md` — التسمية والثيم وRTL والأخطاء.
+- `docs/CONVENTIONS.md` — التسمية والثيم وRTL والأخطاء (يتضمن معايير Anti-AI-Slop).
 - `docs/KNOWN-ISSUES.md` — المشاكل المعروفة بأولوياتها.
 - `docs/ROADMAP.md` — خطة التطوير الشاملة: البنود مرتّبة بالأولوية (إضافات + تعديلات) مع معايير القبول. (`docs/ROADMAP.pdf` نسخة للعرض، تُولَّد عبر `docs/pdf_build/`).
 - `App-Audit-Report.md` / `App-Audit-Report.pdf` — التدقيق الكامل (72 ملاحظة).

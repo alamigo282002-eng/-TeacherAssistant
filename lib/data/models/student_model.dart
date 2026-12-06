@@ -1,4 +1,5 @@
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/finance_calculator.dart';
 
 class StudentModel {
   final String id;
@@ -64,7 +65,7 @@ class StudentModel {
       name: map['name'] as String,
       phone: map['phone'] as String? ?? '',
       parentPhone: map['parent_phone'] as String? ?? '',
-      level: map['level'] as int? ?? 5,
+      level: (map['level'] is int ? map['level'] as int : int.tryParse(map['level']?.toString() ?? '')) ?? 5,
       groupId: map['group_id'] as String,
       points: map['points'] as int? ?? 0,
       status: StudentStatusExt.fromLabel(map['status'] as String? ?? 'نشط'),
@@ -154,13 +155,11 @@ class StudentModel {
 
   /// Calculate actual expected fee for this student given the base group price
   double calculateDueAmount(double originalPrice) {
-    if (isExempt) return 0.0;
-    if (discountType == 'fixed' || discountType == 'sibling') {
-      return (originalPrice - discountAmount).clamp(0.0, double.infinity);
-    }
-    if (discountType == 'percent') {
-      return (originalPrice * (1.0 - (discountAmount / 100.0))).clamp(0.0, double.infinity);
-    }
-    return originalPrice;
+    return FinanceCalculator.calculateDueAmount(
+      basePrice: originalPrice,
+      discountAmount: discountAmount,
+      discountType: discountType,
+      isExempt: isExempt,
+    );
   }
 }

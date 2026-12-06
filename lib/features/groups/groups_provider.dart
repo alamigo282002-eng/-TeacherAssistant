@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import '../../core/constants/app_constants.dart';
 import '../../data/models/group_model.dart';
 import '../../data/repositories/activity_log_repository.dart';
 import '../../data/repositories/group_repository.dart';
@@ -102,7 +101,7 @@ class GroupsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'group_add',
-      title: 'إنشاء مجموعة جديدة 👥',
+      title: 'إنشاء مجموعة جديدة',
       description: 'تم إنشاء مجموعة "${group.name}" مادة ${group.subject}',
       entityId: group.id,
       entityType: 'group',
@@ -115,7 +114,7 @@ class GroupsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'group_edit',
-      title: 'تعديل مجموعة ✏️',
+      title: 'تعديل مجموعة',
       description: 'تم تحديث بيانات ومواعيد مجموعة "${group.name}"',
       entityId: group.id,
       entityType: 'group',
@@ -127,17 +126,62 @@ class GroupsProvider extends ChangeNotifier {
     final name = group?.name ?? 'مجموعة';
     final students = await _studentRepo.getByGroup(id);
     if (students.isNotEmpty) return false;
-    await _repo.hardDelete(id);
+    await _repo.softDelete(id);
     await loadGroups(silent: true);
 
     _activityLogRepo.log(
       actionType: 'group_delete',
-      title: 'حذف مجموعة 🗑️',
-      description: 'تم حذف مجموعة "$name" نهائياً',
+      title: 'حذف مجموعة',
+      description: 'تم نقل مجموعة "$name" إلى سلة المحذوفات',
       entityId: id,
       entityType: 'group',
     );
     return true;
+  }
+
+  Future<void> deleteGroupWithStudents(String id) async {
+    final group = getGroupById(id);
+    final name = group?.name ?? 'مجموعة';
+    final students = await _studentRepo.getAllInGroup(id);
+
+    for (final student in students) {
+      await _studentRepo.softDelete(student.id);
+    }
+    await _repo.softDelete(id);
+    await loadGroups(silent: true);
+
+    _activityLogRepo.log(
+      actionType: 'group_delete',
+      title: 'حذف مجموعة مع طلابها',
+      description: 'تم نقل مجموعة "$name" مع (${students.length}) طلاب إلى سلة المحذوفات',
+      entityId: id,
+      entityType: 'group',
+    );
+  }
+
+  Future<void> transferStudentsAndDeleteGroup({
+    required String fromGroupId,
+    required String toGroupId,
+  }) async {
+    final fromGroup = getGroupById(fromGroupId);
+    final toGroup = getGroupById(toGroupId);
+    final fromName = fromGroup?.name ?? 'مجموعة';
+    final toName = toGroup?.name ?? 'مجموعة أخرى';
+
+    await _studentRepo.transferAllStudents(
+      fromGroupId: fromGroupId,
+      toGroupId: toGroupId,
+    );
+    await _repo.softDelete(fromGroupId);
+    await loadGroups(silent: true);
+
+    _activityLogRepo.log(
+      actionType: 'group_delete',
+      title: 'نقل طلاب وحذف مجموعة',
+      description: 'تم نقل طلاب "$fromName" إلى "$toName" ونقل المجموعة لسلة المحذوفات',
+      entityId: fromGroupId,
+      entityType: 'group',
+    );
   }
 
   Future<int> deleteBulkGroups(List<String> ids) async {
@@ -145,7 +189,7 @@ class GroupsProvider extends ChangeNotifier {
     for (final id in ids) {
       final students = await _studentRepo.getByGroup(id);
       if (students.isEmpty) {
-        await _repo.hardDelete(id);
+        await _repo.softDelete(id);
         deleted++;
       }
     }
@@ -153,8 +197,8 @@ class GroupsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'group_delete',
-      title: 'حذف جماعي للمجموعات 🗑️',
-      description: 'تم حذف $deleted مجموعات نهائياً',
+      title: 'حذف جماعي للمجموعات',
+      description: 'تم نقل $deleted مجموعات لسلة المحذوفات',
       entityType: 'group',
     );
     return deleted;
@@ -162,13 +206,13 @@ class GroupsProvider extends ChangeNotifier {
 
   Future<void> pauseBulkGroups(List<String> ids) async {
     for (final id in ids) {
-      await _repo.softDelete(id);
+      await _repo.pause(id);
     }
     await loadGroups(silent: true);
 
     _activityLogRepo.log(
       actionType: 'group_edit',
-      title: 'إيقاف مؤقت للمجموعات ⏸️',
+      title: 'إيقاف مؤقت للمجموعات',
       description: 'تم إيقاف ${ids.length} مجموعات مؤقتاً',
       entityType: 'group',
     );
@@ -182,7 +226,7 @@ class GroupsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'group_edit',
-      title: 'استعادة مجموعات نشطة ▶️',
+      title: 'استعادة مجموعات نشطة',
       description: 'تمت استعادة ${ids.length} مجموعات كنشطة',
       entityType: 'group',
     );
@@ -191,12 +235,12 @@ class GroupsProvider extends ChangeNotifier {
   Future<void> pauseGroup(String id) async {
     final group = getGroupById(id);
     final name = group?.name ?? 'مجموعة';
-    await _repo.softDelete(id);
+    await _repo.pause(id);
     await loadGroups(silent: true);
 
     _activityLogRepo.log(
       actionType: 'group_edit',
-      title: 'إيقاف مجموعة مؤقتاً ⏸️',
+      title: 'إيقاف مجموعة مؤقتاً',
       description: 'تم إيقاف مجموعة "$name" مؤقتاً',
       entityId: id,
       entityType: 'group',
@@ -211,7 +255,7 @@ class GroupsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'group_edit',
-      title: 'استعادة وتفعيل مجموعة ▶️',
+      title: 'استعادة وتفعيل مجموعة',
       description: 'تمت استعادة مجموعة "$name" كنشطة',
       entityId: id,
       entityType: 'group',

@@ -6,10 +6,10 @@ import '../../data/database/database_helper.dart';
 import '../../data/models/attendance_model.dart';
 import '../../data/models/exam_model.dart';
 import '../../data/models/group_model.dart';
+import '../../data/models/note_model.dart';
 import '../../data/models/payment_model.dart';
+import '../../data/models/payment_transaction_model.dart';
 import '../../data/models/student_model.dart';
-import 'arabic_numbers.dart';
-import 'date_helper.dart';
 
 /// محرك توليد البيانات التجريبية الضخمة والواقعية لاختبار التطبيق
 class MockDataGenerator {
@@ -209,7 +209,7 @@ class MockDataGenerator {
           final recitation = status == AttendanceStatus.present ? (8 + _rnd.nextInt(3)).toDouble() : null;
 
           final record = AttendanceModel(
-            id: _uuid.v4(),
+            id: AttendanceModel.generateId(sId, sessionDate),
             studentId: sId,
             groupId: gId,
             date: sessionDate,
@@ -219,7 +219,11 @@ class MockDataGenerator {
             recitationPoints: recitation,
           );
 
-          await db.insert('attendance', record.toMap());
+          await db.insert(
+            'attendance',
+            record.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
           totalRecords++;
         }
       }
@@ -308,7 +312,11 @@ class MockDataGenerator {
           year: DateTime.now().year,
         );
 
-        await db.insert('payments', payment.toMap());
+        await db.insert(
+          'payments',
+          payment.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
         totalPayments++;
       }
     }
@@ -316,7 +324,273 @@ class MockDataGenerator {
     return totalPayments;
   }
 
-  /// 6. سيناريوهات متكاملة جاهزة
+  /// 6. توليد ملاحظات تجريبية
+  static Future<int> generateMockNotes({int count = 10}) async {
+    final dbHelper = DatabaseHelper();
+    final db = await dbHelper.database;
+
+    final students = await db.query('students');
+    final groups = await db.query('groups');
+
+    final noteContents = [
+      'الطالب يحتاج إلى مزيد من التركيز في حل المسائل الحسابية المتقدمة.',
+      'تم إبلاغ ولي الأمر بضرورة تسليم كشكول الواجبات في موعد الحصة القادمة.',
+      'أداء متميز وتفاعل استثنائي أثناء شرح الدرس اليوم، بارك الله فيه.',
+      'تأخر 15 دقيقة بعذر مقبول وتم تعويضه بالجزء النظري في نهاية الحصة.',
+      'ملاحظة سلوكية: يرجى التنبيه على عدم استخدام الهاتف أثناء حل التمارين.',
+      'تذكير: اختبار الشهر القادم سيكون شاملاً لجميع فصول الوحدة الأولى والثانية.',
+      'متابعة مستوى: تحسن ملحوظ في درجات التسميع اليومي مقارنة بالشهر السابق.',
+      'استفسار من ولي الأمر بخصوص مواعيد المراجعات النهائية وتم الرد عليه.',
+    ];
+
+    final colors = ['#FEF3C7', '#DCFCE7', '#DBEAFE', '#FEE2E2', '#F3E8FF'];
+    final categories = ['study', 'behavior', 'parent', 'general'];
+
+    int created = 0;
+    for (int i = 0; i < count; i++) {
+      final content = noteContents[_rnd.nextInt(noteContents.length)];
+      final color = colors[_rnd.nextInt(colors.length)];
+      final cat = categories[_rnd.nextInt(categories.length)];
+
+      String? targetId;
+      String type = 'general';
+
+      if (students.isNotEmpty && _rnd.nextBool()) {
+        type = 'student';
+        targetId = students[_rnd.nextInt(students.length)]['id'] as String;
+      } else if (groups.isNotEmpty && _rnd.nextBool()) {
+        type = 'group';
+        targetId = groups[_rnd.nextInt(groups.length)]['id'] as String;
+      }
+
+      final note = NoteModel(
+        id: _uuid.v4(),
+        type: type,
+        targetId: targetId,
+        content: '$content (رقم تجريبي: ${i + 1})',
+        color: color,
+        isPinned: _rnd.nextDouble() < 0.25,
+        category: cat,
+        createdAt: DateTime.now().subtract(Duration(days: _rnd.nextInt(30))),
+        updatedAt: DateTime.now(),
+      );
+
+      await db.insert('notes', note.toMap());
+      created++;
+    }
+
+    return created;
+  }
+
+  /// 7. توليد سجلات مالية ومعاملات دفع تفصيلية
+  static Future<int> generateMockFinancialRecords({int count = 15}) async {
+    final dbHelper = DatabaseHelper();
+    final db = await dbHelper.database;
+
+    final students = await db.query('students');
+    if (students.isEmpty) return 0;
+
+    // التطبيق يدعم الدفع النقدي فقط — بيانات تجريبية بنفس الطريقة
+    const methods = ['cash'];
+    final now = DateTime.now();
+    int transactionsCreated = 0;
+
+    for (int i = 0; i < count; i++) {
+      final st = students[_rnd.nextInt(students.length)];
+      final sId = st['id'] as String;
+      final gId = st['group_id'] as String;
+      final amount = [50.0, 100.0, 150.0, 200.0, 250.0][_rnd.nextInt(5)];
+      final method = methods[_rnd.nextInt(methods.length)];
+      final date = now.subtract(Duration(days: _rnd.nextInt(25)));
+
+      // Query existing payment for this student/group/month/year to maintain referential integrity
+      final existing = await db.query(
+        'payments',
+        where: 'student_id = ? AND group_id = ? AND month = ? AND year = ?',
+        whereArgs: [sId, gId, date.month, date.year],
+        limit: 1,
+      );
+
+      final String paymentId;
+      if (existing.isNotEmpty) {
+        paymentId = existing.first['id'] as String;
+        final currentAmount = (existing.first['amount'] as num?)?.toDouble() ?? 0.0;
+        final newAmount = currentAmount + amount;
+        await db.update(
+          'payments',
+          {
+            'amount': newAmount,
+            'type': newAmount >= 200 ? 'مسدد' : 'جزئي',
+            'date': date.toIso8601String(),
+          },
+          where: 'id = ?',
+          whereArgs: [paymentId],
+        );
+      } else {
+        paymentId = _uuid.v4();
+        final payment = PaymentModel(
+          id: paymentId,
+          studentId: sId,
+          groupId: gId,
+          amount: amount,
+          totalDue: 200.0,
+          type: amount >= 200 ? PaymentType.full : PaymentType.partial,
+          date: date,
+          month: date.month,
+          year: date.year,
+        );
+        await db.insert('payments', payment.toMap());
+      }
+
+      final trans = PaymentTransactionModel(
+        id: _uuid.v4(),
+        paymentId: paymentId,
+        studentId: sId,
+        amount: amount,
+        date: date,
+        paymentMethod: method,
+        note: 'دفعة تجريبية مسجلة نقداً',
+        createdAt: date,
+      );
+      await db.insert(AppConstants.tablePaymentTransactions, trans.toMap());
+      transactionsCreated++;
+    }
+
+    return transactionsCreated;
+  }
+
+  /// 8. سيناريو اختبار الأسماء الطويلة (Long Names Test)
+  static Future<Map<String, int>> generateLongNamesScenario({int count = 10}) async {
+    final dbHelper = DatabaseHelper();
+    final db = await dbHelper.database;
+
+    final longGroupTitles = [
+      'مجموعة النخبة المكثفة للفيزياء والكيمياء المتقدمة - مراجعة ليلة الامتحان الشاملة للمتفوقين',
+      'فصل الأوائل في الرياضيات البحتة والتطبيقية والتحليل الإحصائي للثانوية العامة المتميزة',
+      'دورة اللغة الإنجليزية التأسيسية الشاملة للمهارات اللغوية والمحادثة الأكاديمية المتقدمة',
+    ];
+
+    final createdGroups = <GroupModel>[];
+    for (final title in longGroupTitles) {
+      final g = GroupModel(
+        id: _uuid.v4(),
+        name: title,
+        subject: 'علوم متكاملة وفيزياء متقدمة',
+        type: GroupType.center,
+        days: const [GroupDay(day: 'السبت', time: '05:30 م'), GroupDay(day: 'الثلاثاء', time: '05:30 م')],
+        monthlyPrice: 280,
+        sessionPrice: 70,
+        status: GroupStatus.active,
+        createdAt: DateTime.now(),
+      );
+      await db.insert('groups', g.toMap());
+      createdGroups.add(g);
+    }
+
+    final veryLongNames = [
+      'عبد الرحمن محمد عبد السلام عبد العزيز الشريف الحسيني الأزهري',
+      'فاطمة الزهراء بنت محمد بن عبد الله القرشي الهاشمي الأنصاري',
+      'سيف الدين عمر بن الخطاب بن إبراهيم الحفناوي الدمنهوري',
+      'نور الهدى مريم بنت خالد بن مصطفى كمال الدين الطرابلسي',
+      'زين الدين يوسف عبد القادر الجيلاني البغدادي السكندري',
+      'أميرة القلوب جنى بنت علاء الدين أحمد شوقي المنفلوطي',
+      'محمد حسام الدين عبد الباقي سرور بن عبد المنعم السنباطي',
+      'رقية بنت إسماعيل بن إبراهيم بن عبد العظيم الخضري الشافعي',
+    ];
+
+    int studentsAdded = 0;
+    for (int i = 0; i < count; i++) {
+      final name = veryLongNames[i % veryLongNames.length];
+      final targetGroup = createdGroups[i % createdGroups.length];
+      final s = StudentModel(
+        id: _uuid.v4(),
+        name: '$name (${i + 1})',
+        phone: _randomPhone(),
+        parentPhone: _randomPhone(),
+        level: 3,
+        groupId: targetGroup.id,
+        specialNote: 'طالب متميز مسجل في برنامج المتفوقين الأكاديمي الدولي لاختبار القدرات العامة والتحصيلي',
+        createdAt: DateTime.now(),
+      );
+      await db.insert('students', s.toMap());
+      studentsAdded++;
+    }
+
+    return {
+      'groups': createdGroups.length,
+      'students': studentsAdded,
+    };
+  }
+
+  /// 9. سيناريو اختبار الملاحظات الطويلة (Long Notes Test)
+  static Future<int> generateLongNotesScenario({int count = 6}) async {
+    final dbHelper = DatabaseHelper();
+    final db = await dbHelper.database;
+
+    final longTexts = [
+      '''تقرير متابعة أكاديمية شامل للفصل الدراسي الأول:
+• الطالب أظهر تفوقاً ملحوظاً في فهم المسائل المعقدة والاستنتاج الرياضي.
+• نوصي بالتركيز الإضافي على حل نماذج امتحانات الأعوام السابقة لتقليل زمن الإجابة في ورقة الامتحان.
+• تم التنسيق مع ولي الأمر هاتفياً بتاريخ الأمس لمتابعة المذاكرة المنزلية اليومية ومراجعة ملخصات القوانين.
+• رابط بنك الأسئلة الموصى به: https://education.gov.eg/exams/physics/sample-questions''',
+
+      '''خطة دعم وتحسين مستوى الطالب للفترة القادمة:
+1. حضور ورشة التدريب الإضافية يوم الجمعة في تمام الساعة الرابعة عصراً.
+2. حل 50 سؤال اختيار من متعدد وتدقيق الإجابات مع المعلم المساعد في السنتر.
+3. التنبيه على تسليم الواجبات الدورية في ملف منظم ومطبوع لتسهيل رصد الدرجات وحساب مكافأة التفوق الشهرية.
+شكراً لحرصكم المستمر على التفوق الدراسي ونتمنى له دوام النجاح والتميز دائماً!''',
+
+      '''ملاحظة تنظيمية وإدارية خاصة بالمجموعة ومواعيد الحصص:
+نود إحاطة جميع الطلاب وأولياء الأمور الكرام بأن الحصة القادمة ستتضمن اختباراً تجريبياً شاملاً مطابقاً لمواصفات الورقة الامتحانية الرسمية لوزارة التربية والتعليم، وسيبدأ الامتحان في تمام موعده دون تأخير، يرجى إحضار الأدوات الهندسية والآلة الحاسبة والأقلام الجافة المعتمدة.''',
+    ];
+
+    int created = 0;
+    for (int i = 0; i < count; i++) {
+      final text = longTexts[i % longTexts.length];
+      final note = NoteModel(
+        id: _uuid.v4(),
+        type: 'general',
+        content: text,
+        color: i % 2 == 0 ? '#FEF3C7' : '#DBEAFE',
+        isPinned: true,
+        category: 'study',
+        createdAt: DateTime.now().subtract(Duration(days: i)),
+        updatedAt: DateTime.now(),
+      );
+      await db.insert('notes', note.toMap());
+      created++;
+    }
+    return created;
+  }
+
+  /// 10. سيناريو اختبار البيانات الضخمة (Large Dataset Stress Test)
+  static Future<Map<String, int>> generateLargeDatasetScenario() async {
+    final groups = await generateMockGroups(12);
+    final groupIds = groups.map((g) => g.id).toList();
+
+    final students = await generateMockStudents(
+      count: 150,
+      targetGroupIds: groupIds,
+    );
+
+    final attendanceCount = await generateMockAttendanceHistory(sessionsCount: 8);
+    final examsCount = await generateMockExams(examsPerGroup: 3);
+    final paymentsCount = await generateMockPayments();
+    final notesCount = await generateMockNotes(count: 25);
+    final transactionsCount = await generateMockFinancialRecords(count: 40);
+
+    return {
+      'groups': groups.length,
+      'students': students.length,
+      'attendance': attendanceCount,
+      'exams': examsCount,
+      'payments': paymentsCount,
+      'notes': notesCount,
+      'transactions': transactionsCount,
+    };
+  }
+
+  /// 11. سيناريوهات متكاملة جاهزة
   static Future<Map<String, int>> generateFullScenario([String type = 'standard']) async {
     int groupsCount = 5;
     int studentsCount = 50;
@@ -343,6 +617,7 @@ class MockDataGenerator {
     final attendanceCount = await generateMockAttendanceHistory(sessionsCount: 4);
     final examsCount = await generateMockExams(examsPerGroup: 2);
     final paymentsCount = await generateMockPayments();
+    final notesCount = await generateMockNotes(count: 8);
 
     return {
       'groups': groups.length,
@@ -350,10 +625,11 @@ class MockDataGenerator {
       'attendance': attendanceCount,
       'exams': examsCount,
       'payments': paymentsCount,
+      'notes': notesCount,
     };
   }
 
-  /// 7. استرجاع إحصائيات قاعدة البيانات
+  /// 12. استرجاع إحصائيات قاعدة البيانات
   static Future<Map<String, int>> getDatabaseStats() async {
     final dbHelper = DatabaseHelper();
     final db = await dbHelper.database;
@@ -362,119 +638,55 @@ class MockDataGenerator {
     final studentsCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM students')) ?? 0;
     final attendanceCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM attendance')) ?? 0;
     final examsCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM exams')) ?? 0;
+    final examResultsCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM exam_results')) ?? 0;
     final paymentsCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM payments')) ?? 0;
     final notesCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM notes')) ?? 0;
+    final transCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM payment_transactions')) ?? 0;
+    final expensesCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM expenses')) ?? 0;
+    final expenseCategoriesCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM expense_categories')) ?? 0;
+    final pdfExamsCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM pdf_exams')) ?? 0;
+    final trashCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM trash')) ?? 0;
+    final activityLogsCount = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM activity_logs')) ?? 0;
 
     return {
       'groups': groupsCount,
       'students': studentsCount,
       'attendance': attendanceCount,
       'exams': examsCount,
+      'examResults': examResultsCount,
       'payments': paymentsCount,
       'notes': notesCount,
+      'transactions': transCount,
+      'expenses': expensesCount,
+      'expenseCategories': expenseCategoriesCount,
+      'pdfExams': pdfExamsCount,
+      'trash': trashCount,
+      'activityLogs': activityLogsCount,
     };
   }
 
-  /// 8. تفريغ الجداول أو إعادة الضبط
+  /// 13. تفريغ الجداول بالكامل (مسح بيانات الاختبار) — مع الحفاظ على app_lock
   static Future<void> clearAllData() async {
     final dbHelper = DatabaseHelper();
     final db = await dbHelper.database;
 
-    await db.delete('students');
-    await db.delete('groups');
-    await db.delete('attendance');
-    await db.delete('exams');
-    await db.delete('exam_results');
-    await db.delete('payments');
-    await db.delete('notes');
-  }
-
-  /// 9. توليد حزمة اختبار الإشعارات (46 مجموعة متتابعة كل 31 دقيقة مدتها 30 دقيقة على مدار 24 ساعة)
-  static Future<int> generateNotificationTestBatch({
-    bool startFromCurrentTime = true,
-    int count = 46,
-  }) async {
-    final dbHelper = DatabaseHelper();
-    final db = await dbHelper.database;
-    final now = DateTime.now();
-    final List<GroupModel> createdGroups = [];
-
-    // نبدأ من اللحظة الحالية + دقيقتين أو من بداية اليوم، لجدولة الحصص بتتابع 31 دقيقة
-    DateTime cursorTime = startFromCurrentTime
-        ? now.add(const Duration(minutes: 2))
-        : DateTime(now.year, now.month, now.day, 0, 0);
-
-    for (int i = 0; i < count; i++) {
-      final groupId = 'test_notif_${_uuid.v4().substring(0, 8)}';
-      final arabicDay = AppDateUtils.arabicDayName(cursorTime);
-      final timeStr = '${cursorTime.hour.toString().padLeft(2, '0')}:${cursorTime.minute.toString().padLeft(2, '0')}';
-      final subject = _subjects[i % _subjects.length];
-      final formattedTime12 = ArabicNumbers.formatTime12(timeStr);
-
-      final group = GroupModel(
-        id: groupId,
-        name: 'مجموعة اختبار #${i + 1} ($formattedTime12)',
-        type: GroupType.center,
-        subject: subject,
-        days: [
-          GroupDay(
-            day: arabicDay,
-            time: timeStr,
-            durationMinutes: 30, // مدة الحصة 30 دقيقة
-          ),
-        ],
-        monthlyPrice: 300,
-        sessionPrice: 50,
-        onlinePlatform: 'سنتر الاختبار الذكي',
-        status: GroupStatus.active,
-        createdAt: now,
-      );
-
-      await db.insert(
-        AppConstants.tableGroups,
-        group.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-
-      // إضافة 3 طلاب تجريبيين لكل مجموعة للاختبار الشامل
-      for (int s = 0; s < 3; s++) {
-        final student = StudentModel(
-          id: 'test_std_${_uuid.v4().substring(0, 8)}',
-          name: _randomStudentName(),
-          phone: _randomPhone(),
-          parentPhone: _randomPhone(),
-          groupId: groupId,
-          level: 5,
-          points: 10,
-          status: StudentStatus.active,
-          createdAt: now,
-        );
-        await db.insert(
-          AppConstants.tableStudents,
-          student.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-
-      createdGroups.add(group);
-      cursorTime = cursorTime.add(const Duration(minutes: 31)); // كل 31 دقيقة مجموعة
+    await db.execute('PRAGMA foreign_keys = OFF');
+    try {
+      await db.delete('payment_transactions');
+      await db.delete('payments');
+      await db.delete('exam_results');
+      await db.delete('exams');
+      await db.delete('attendance');
+      await db.delete('notes');
+      await db.delete('expenses');
+      await db.delete('expense_categories');
+      await db.delete('pdf_exams');
+      await db.delete('trash');
+      await db.delete('activity_logs');
+      await db.delete('students');
+      await db.delete('groups');
+    } finally {
+      await db.execute('PRAGMA foreign_keys = ON');
     }
-
-    return createdGroups.length;
-  }
-
-  /// حذف جميع مجموعات وطلاب حزمة اختبار الإشعارات
-  static Future<int> clearNotificationTestBatch() async {
-    final dbHelper = DatabaseHelper();
-    final db = await dbHelper.database;
-    await db.delete(
-      AppConstants.tableStudents,
-      where: "id LIKE 'test_std_%' OR group_id LIKE 'test_notif_%'",
-    );
-    final deletedGroups = await db.delete(
-      AppConstants.tableGroups,
-      where: "id LIKE 'test_notif_%'",
-    );
-    return deletedGroups;
   }
 }

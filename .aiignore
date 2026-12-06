@@ -1,0 +1,52 @@
+# AI indexing ignore list — Tutorly
+# لا تُرسل هذه الملفات إلى أدوات/فهارس الذكاء الاصطناعي.
+
+# Build & generated
+build/
+.dart_tool/
+**/*.g.dart
+**/*.freezed.dart
+**/*.mocks.dart
+.gradle/
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/key.properties
+*.jks
+*.keystore
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Dependencies
+.pub-cache/
+node_modules/
+
+# Large binaries & release artifacts
+*.apk
+*.aab
+*.ipa
+*.zip
+assets/fonts/
+assets/images/
+scratch/
+docs/TeacherAssistant.apk
+
+# Local data / secrets
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+google-services.json
+GoogleService-Info.plist
+.env
+.env.*
+key.properties
+
+# Logs
+*.log
+scratch_test_output.txt

@@ -1,19 +1,36 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_constants.dart';
-import '../../core/services/notification_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../core/widgets/app_scale_button.dart';
+import '../../core/widgets/app_toast.dart';
 import '../auth/lock_provider.dart';
 import '../settings/settings_provider.dart';
 import '../shell/main_shell.dart';
 import 'widgets/onboarding_pattern_background.dart';
+
+class _OnboardingPermissionItem {
+  final String id;
+  final String title;
+  final String description;
+  final IconData icon;
+  final Color iconColor;
+  bool isGranted = false;
+  bool isChecking = false;
+
+  _OnboardingPermissionItem({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.icon,
+    required this.iconColor,
+  });
+}
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -22,22 +39,22 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
+class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBindingObserver {
   int _currentStep = 1; 
   // Steps:
   // 1: Profile & Name
-  // 2: Subjects (Single / Multiple mode)
+  // 2: Subjects Selection
   // 3: Setup Mode (Quick Default vs Custom Detailed)
-  // 4: Theme, Font Scale & Bold
+  // 4: Theme, Font Scale & Bold (2 Themes only)
   // 5: Security & Optional Security Question
-  // 6: Permissions (Auto-requested on enter)
-  // 7: WhatsApp Community (جروب معلمي مصر)
-  // 8: Features Showcase & Final Finish
-  final int _totalSteps = 8;
+  // 6: WhatsApp Community (جروب معلمي مصر)
+  // 7: Permissions Setup (صلاحيات التطبيق)
+  final int _totalSteps = 7;
 
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _pinController = TextEditingController();
+  final TextEditingController _confirmPinController = TextEditingController();
   final TextEditingController _customSubjectController = TextEditingController();
   final TextEditingController _securityAnswerController = TextEditingController();
   final TextEditingController _customSecurityQuestionController = TextEditingController();
@@ -45,13 +62,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _step1FormKey = GlobalKey<FormState>();
 
   // Step 2: Subjects
-  bool _isSingleSubjectMode = true; // Default: Single subject mode
-  List<String> _selectedSubjects = ['اللغة العربية'];
+  List<String> _selectedSubjects = [];
+  final Set<String> _customSubjects = {};
 
-  // Step 3: Setup Mode
-  String _setupMode = 'custom'; // 'default' or 'custom'
+  // Step 3: Setup Mode & Core System Preferences
+  String _setupMode = 'default'; // 'default' or 'custom'
+  String _defaultPaymentMode = 'monthly'; // 'monthly', 'per_session'
+  String _defaultContactMethod = 'ask'; // 'ask', 'parent', 'student'
 
-  // Step 4: Theme Mode & Font
+  // Step 4: Theme Mode & Font (2 themes only: Light & Dark)
   bool _isDarkSelected = true;
   bool _isBoldSelected = false;
   bool _isExamModeSelected = false;
@@ -70,15 +89,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     'سؤال مخصص...',
   ];
 
-  // Step 6: Permissions Live Checkmarks (✓)
-  bool _notifGranted = false;
-  bool _alarmGranted = false;
-  bool _contactsGranted = false;
-  bool _hasRequestedPermissionsInStep = false;
+  // Step 7: Permissions
+  late List<_OnboardingPermissionItem> _permissionItems;
+  bool _requestingAllPermissions = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initPermissionItems();
+    _checkPermissions(silent: true);
+
     final settings = context.read<SettingsProvider>();
     if (settings.teacherName != 'المعلم' && settings.teacherName.isNotEmpty) {
       _nameController.text = settings.teacherName;
@@ -88,40 +109,99 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     if (settings.onboardingDone && settings.mySubjects.isNotEmpty) {
       _selectedSubjects = List.from(settings.mySubjects);
-      _isSingleSubjectMode = _selectedSubjects.length <= 1;
+      for (final s in _selectedSubjects) {
+        if (!AppConstants.defaultSubjects.contains(s)) {
+          _customSubjects.add(s);
+        }
+      }
     } else {
-      _selectedSubjects = ['اللغة العربية'];
-      _isSingleSubjectMode = true;
+      _selectedSubjects = [];
     }
 
     _isDarkSelected = settings.darkMode;
     _isBoldSelected = settings.boldFont;
-    _isExamModeSelected = settings.examMode;
+    _isExamModeSelected = false;
     _selectedFontScale = settings.fontScale;
-
-    _checkInitialPermissions();
+    _defaultPaymentMode = settings.defaultPaymentMode;
+    _defaultContactMethod = settings.defaultContactMethod;
   }
 
-  Future<void> _checkInitialPermissions() async {
+  void _initPermissionItems() {
+    _permissionItems = [
+      _OnboardingPermissionItem(
+        id: 'storage',
+        title: 'الملفات والنسخ الاحتياطي',
+        description: 'حفظ واسترجاع النسخ الاحتياطية وتصدير كشوف الدرجات PDF',
+        icon: Icons.folder_shared_rounded,
+        iconColor: const Color(0xFF16A34A),
+      ),
+    ];
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _currentStep == 7) {
+      _checkPermissions(silent: true);
+    }
+  }
+
+  Future<void> _checkPermissions({bool silent = false}) async {
+    for (final item in _permissionItems) {
+      if (!silent) item.isChecking = true;
+      try {
+        switch (item.id) {
+          case 'storage':
+            final s1 = await Permission.storage.status;
+            final s2 = await Permission.photos.status;
+            item.isGranted = s1.isGranted || s2.isGranted;
+            break;
+        }
+      } catch (_) {
+        item.isGranted = false;
+      }
+      item.isChecking = false;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _requestSinglePermission(_OnboardingPermissionItem item) async {
+    setState(() => item.isChecking = true);
     try {
-      final notifStatus = await Permission.notification.status;
-      final alarmStatus = await Permission.scheduleExactAlarm.status;
-      final contactsStatus = await FlutterContacts.requestPermission(readonly: true);
-      if (mounted) {
-        setState(() {
-          _notifGranted = notifStatus.isGranted;
-          _alarmGranted = alarmStatus.isGranted;
-          _contactsGranted = contactsStatus;
-        });
+      switch (item.id) {
+        case 'storage':
+          var status = await Permission.storage.request();
+          if (!status.isGranted) {
+            status = await Permission.photos.request();
+          }
+          item.isGranted = status.isGranted;
+          break;
       }
     } catch (_) {}
+    item.isChecking = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _requestAllPermissions() async {
+    if (_requestingAllPermissions) return;
+    setState(() => _requestingAllPermissions = true);
+    for (final item in _permissionItems) {
+      if (!item.isGranted) {
+        await _requestSinglePermission(item);
+        await Future.delayed(const Duration(milliseconds: 200));
+      }
+    }
+    if (mounted) {
+      setState(() => _requestingAllPermissions = false);
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _nameController.dispose();
     _phoneController.dispose();
     _pinController.dispose();
+    _confirmPinController.dispose();
     _customSubjectController.dispose();
     _securityAnswerController.dispose();
     _customSecurityQuestionController.dispose();
@@ -135,100 +215,63 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       }
     } else if (_currentStep == 2) {
       if (_selectedSubjects.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('⚠️ يرجى اختيار مادة دراسية واحدة على الأقل للمتابعة', style: GoogleFonts.tajawal(fontWeight: FontWeight.bold)),
-            backgroundColor: AppColors.red,
-          ),
+        AppToast.showWarning(
+          context,
+          'يرجى اختيار مادة دراسية واحدة على الأقل للمتابعة',
         );
         return;
       }
       setState(() => _currentStep = 3);
     } else if (_currentStep == 3) {
       if (_setupMode == 'default') {
-        // Fast start: skip to WhatsApp Community (Step 7) or finish
-        setState(() => _currentStep = 7);
+        // Fast start: skip to WhatsApp Community (Step 6)
+        setState(() => _currentStep = 6);
       } else {
         setState(() => _currentStep = 4);
       }
+    } else if (_currentStep == 4) {
+      setState(() => _currentStep = 5);
     } else if (_currentStep == 5) {
-      // Transitioning to Step 6: Permissions -> auto request permissions
-      setState(() {
-        _currentStep = 6;
+      if (_enableLock) {
+        final pin = _pinController.text.trim();
+        final confirmPin = _confirmPinController.text.trim();
+        if (pin.length < 4) {
+          AppToast.showWarning(
+            context,
+            'يرجى إدخال رمز القفل مكوناً من ${ArabicNumbers.convert(4)} أرقام على الأقل لتفعيل القفل',
+          );
+          return;
+        }
+        if (pin != confirmPin) {
+          AppToast.showError(
+            context,
+            'رمز القفل وتأكيد الرمز غير متطابقين، يرجى إعادة التأكد',
+          );
+          return;
+        }
+      }
+      setState(() => _currentStep = 6);
+    } else if (_currentStep == 6) {
+      setState(() => _currentStep = 7);
+      _checkPermissions(silent: true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _requestAllPermissions();
       });
-      if (!_hasRequestedPermissionsInStep) {
-        _hasRequestedPermissionsInStep = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _requestAllPermissions();
-        });
-      }
-    } else if (_currentStep < _totalSteps) {
-      setState(() => _currentStep++);
-      if (_currentStep == 6 && !_hasRequestedPermissionsInStep) {
-        _hasRequestedPermissionsInStep = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _requestAllPermissions();
-        });
-      }
     } else {
       _finishOnboarding();
     }
   }
 
   void _previousStep() {
-    if (_currentStep == 7 && _setupMode == 'default') {
+    if (_currentStep == 6 && _setupMode == 'default') {
       setState(() => _currentStep = 3);
     } else if (_currentStep > 1) {
       setState(() => _currentStep--);
     }
   }
 
-  Future<void> _requestAllPermissions() async {
-    // 1. General Notifications
-    try {
-      final notifResult = await NotificationService().requestNotificationPermission();
-      try {
-        await Permission.notification.request();
-      } catch (_) {}
-      if (mounted) setState(() => _notifGranted = notifResult ?? true);
-    } catch (_) {
-      if (mounted) setState(() => _notifGranted = true);
-    }
-
-    // 2. Exact Alarm & Reminders
-    try {
-      final alarmResult = await NotificationService().requestExactAlarmPermission();
-      try {
-        final status = await Permission.scheduleExactAlarm.request();
-        if (mounted) setState(() => _alarmGranted = status.isGranted || (alarmResult ?? true));
-      } catch (_) {
-        if (mounted) setState(() => _alarmGranted = alarmResult ?? true);
-      }
-    } catch (_) {
-      if (mounted) setState(() => _alarmGranted = true);
-    }
-
-    // 3. Contacts
-    try {
-      final contactsResult = await FlutterContacts.requestPermission();
-      if (mounted) setState(() => _contactsGranted = contactsResult);
-    } catch (_) {
-      if (mounted) setState(() => _contactsGranted = true);
-    }
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('✅ تم طلب وتفعيل الصلاحيات بنجاح!', style: GoogleFonts.tajawal(fontWeight: FontWeight.bold)),
-          backgroundColor: AppColors.primary,
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    }
-  }
-
   Future<void> _openWhatsAppCommunity() async {
-    final uri = Uri.parse('https://chat.whatsapp.com/invite');
+    final uri = Uri.parse(AppConstants.whatsappCommunityUrl);
     try {
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -237,10 +280,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('سيتم تفعيل رابط انضمام جروب معلمي مصر قريباً 🇪🇬', style: GoogleFonts.tajawal()),
-          ),
+        AppToast.showWarning(
+          context,
+          'تعذر فتح رابط الجروب، يرجى المحاولة لاحقاً',
         );
       }
     }
@@ -259,9 +301,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final lockP = context.read<LockProvider>();
 
     // 1. Save theme, font scale & font preference
-    if (_isExamModeSelected) {
-      await settings.setAppThemeMode('exam');
-    } else if (_isDarkSelected) {
+    if (_isDarkSelected) {
       await settings.setAppThemeMode('dark');
     } else {
       await settings.setAppThemeMode('light');
@@ -269,10 +309,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     await settings.setBoldFont(_isBoldSelected);
     await settings.setFontScale(_selectedFontScale);
 
-    // 2. Save Date Format to Gregorian
-    await settings.setDateFormatType('gregorian');
-
-    // 3. Save Security Lock & PIN & Security Question if chosen
+    // 2. Save Security Lock & PIN & Security Question if chosen
     if (_enableLock && _pinController.text.trim().length >= 4) {
       String? secQuestion;
       String? secAnswer;
@@ -291,15 +328,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       );
     }
 
-    // 4. Complete Onboarding
-    await settings.completeOnboarding(
+    // 4. Save Profile, payment mode, contact method and mark onboarding done
+    await settings.setDefaultPaymentMode(_defaultPaymentMode);
+    await settings.setDefaultContactMethod(_defaultContactMethod);
+    await settings.saveProfile(
       name: name,
       phone: phone,
       subjects: _selectedSubjects,
     );
+    await settings.setOnboardingDone(true);
 
     if (mounted) {
-      Navigator.of(context).pushReplacement(
+      Navigator.of(context).pushAndRemoveUntil(
         PageRouteBuilder(
           pageBuilder: (context, animation, secondaryAnimation) =>
               const MainShell(),
@@ -308,6 +348,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           },
           transitionDuration: const Duration(milliseconds: 350),
         ),
+        (route) => false,
       );
     }
   }
@@ -325,12 +366,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       case 5:
         return OnboardingStepType.security;
       case 6:
-        return OnboardingStepType.permissions;
-      case 7:
         return OnboardingStepType.community;
-      case 8:
+      case 7:
       default:
-        return OnboardingStepType.features;
+        return OnboardingStepType.permissions;
     }
   }
 
@@ -339,7 +378,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final isDark = _isDarkSelected;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBg : const Color(0xFFF3F7F5),
+      backgroundColor: isDark ? AppColors.darkBg : AppColors.lightBg,
       body: OnboardingPatternBackground(
         stepType: _getStepType(_currentStep),
         isDark: isDark,
@@ -368,7 +407,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           decoration: BoxDecoration(
                             color: (isActive || isPast)
                                 ? color
-                                : (isDark ? const Color(0xFF2E3E34) : const Color(0xFFD1DDD6)),
+                                : (isDark ? const Color(0xFF1A422F) : const Color(0xFFE2D9C0)),
                             borderRadius: BorderRadius.circular(4),
                           ),
                         );
@@ -380,7 +419,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       IconButton(
                         icon: Icon(
                           Icons.arrow_forward_rounded, // Points right in RTL
-                          color: isDark ? Colors.white70 : AppColors.ink,
+                          color: isDark ? AppColors.darkText : AppColors.ink,
                         ),
                         tooltip: 'الخطوة السابقة',
                         onPressed: _previousStep,
@@ -444,12 +483,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       case 5:
         return _buildStep5Security(isDark);
       case 6:
-        return _buildStep6Permissions(isDark);
+        return _buildStep6EgyptCommunity(isDark);
       case 7:
-        return _buildStep7EgyptCommunity(isDark);
-      case 8:
       default:
-        return _buildStep8FeaturesShowcase(isDark);
+        return _buildStep7Permissions(isDark);
     }
   }
 
@@ -460,34 +497,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return Form(
       key: _step1FormKey,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 6),
           // Heading with line height and padding to ensure no clipping on 'المُعلِّم'
           Padding(
-            padding: const EdgeInsets.only(top: 4, bottom: 4),
+            padding: const EdgeInsets.only(top: 4, bottom: 2),
             child: Text(
-              'مرحباً بك في مُساعِد المُعلِّم',
-              textAlign: TextAlign.center,
-              textHeightBehavior: const TextHeightBehavior(
-                applyHeightToFirstAscent: true,
-                applyHeightToLastDescent: true,
-              ),
+              'أهلاً بك في Tutorly',
+              textAlign: TextAlign.right,
               style: GoogleFonts.changa(
                 fontSize: 24,
                 fontWeight: FontWeight.bold,
                 height: 1.35,
-                color: isDark ? const Color(0xFFF8FAFC) : AppColors.ink,
+                color: isDark ? AppColors.darkText : AppColors.ink,
               ),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
-            'المنظومة الاحترافية لإدارة الحصص، رصد الحضور، تسجيل الدرجات، والمتابعة المالية بكل سهولة.',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.tajawal(
+            'رفيق المعلم الذكي',
+            textAlign: TextAlign.right,
+            style: GoogleFonts.alexandria(
               fontSize: 13.5,
-              color: isDark ? AppColors.darkMuted : const Color(0xFF334155),
+              fontWeight: FontWeight.w500,
+              color: isDark ? AppColors.darkMuted : AppColors.muted,
               height: 1.45,
             ),
           ),
@@ -496,9 +530,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.darkCard : Colors.white,
+              color: isDark ? AppColors.darkCard : AppColors.lightCard,
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1), width: 1.2),
+              border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder, width: 1.2),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
@@ -513,42 +547,42 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 Center(
                   child: CircleAvatar(
                     radius: 34,
-                    backgroundColor: (isDark ? AppColors.darkPrimary : AppColors.primary).withValues(alpha: 0.15),
-                    child: Icon(Icons.school_rounded, size: 36, color: isDark ? AppColors.darkPrimary : AppColors.primary),
+                    backgroundColor: (isDark ? AppColors.darkPrimary : AppColors.primary).withValues(alpha: 0.18),
+                    child: Icon(Icons.school_rounded, size: 36, color: isDark ? AppColors.darkAccent : AppColors.primary),
                   ),
                 ),
                 const SizedBox(height: 18),
 
-                // Name Input - High contrast, Dark & Bold
+                // Name Input - High contrast & Royal Beige
                 Text(
-                  'اسم الأستاذ / المعلم *',
-                  style: GoogleFonts.tajawal(
+                  'اسم المعلم',
+                  style: GoogleFonts.alexandria(
                     fontSize: 13.5,
                     fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black87,
+                    color: isDark ? AppColors.darkText : AppColors.ink,
                   ),
                 ),
                 const SizedBox(height: 6),
                 TextFormField(
                   controller: _nameController,
-                  style: GoogleFonts.tajawal(
-                    color: isDark ? Colors.white : Colors.black,
+                  style: GoogleFonts.alexandria(
+                    color: isDark ? AppColors.darkText : AppColors.ink,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
                   decoration: InputDecoration(
-                    hintText: 'مثال: أ. أحمد مصطفى',
-                    hintStyle: GoogleFonts.tajawal(color: isDark ? Colors.white38 : Colors.black38, fontSize: 13),
+                    hintText: 'مثال: أحمد مصطفى',
+                    hintStyle: GoogleFonts.alexandria(color: isDark ? AppColors.darkMuted : AppColors.muted, fontSize: 13),
                     prefixIcon: Icon(Icons.badge_outlined, color: isDark ? AppColors.darkPrimary : AppColors.primary, size: 22),
                     filled: true,
-                    fillColor: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F2),
+                    fillColor: isDark ? const Color(0xFF133224) : Colors.white,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
+                      borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
+                      borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -559,13 +593,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // WhatsApp Phone Input - High contrast, Dark & Bold
+                // WhatsApp Phone Input
                 Text(
-                  'رقم هاتف الواتساب (اختياري)',
-                  style: GoogleFonts.tajawal(
+                  'رقم هاتف الواتساب',
+                  style: GoogleFonts.alexandria(
                     fontSize: 13.5,
                     fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black87,
+                    color: isDark ? AppColors.darkText : AppColors.ink,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -573,23 +607,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   controller: _phoneController,
                   keyboardType: TextInputType.phone,
                   style: GoogleFonts.changa(
-                    color: isDark ? Colors.white : Colors.black,
+                    color: isDark ? AppColors.darkText : AppColors.ink,
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
                   ),
                   decoration: InputDecoration(
                     hintText: '01xxxxxxxxx',
-                    hintStyle: GoogleFonts.changa(color: isDark ? Colors.white38 : Colors.black38, fontSize: 13),
+                    hintStyle: GoogleFonts.changa(color: isDark ? AppColors.darkMuted : AppColors.muted, fontSize: 13),
                     prefixIcon: Icon(Icons.phone_outlined, color: isDark ? AppColors.darkPrimary : AppColors.primary, size: 22),
                     filled: true,
-                    fillColor: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F2),
+                    fillColor: isDark ? const Color(0xFF133224) : Colors.white,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
+                      borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
+                      borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -603,48 +637,37 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
           const SizedBox(height: 16),
 
-          // User Agreement & Terms Notice
+          // User Agreement & Terms Notice - Refined & Minimalist
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              color: isDark ? const Color(0xFF133224) : AppColors.lightCard,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
               ),
             ),
             child: Column(
               children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    const Icon(Icons.verified_user_rounded, color: Color(0xFF10B981), size: 20),
-                    const SizedBox(width: 8),
+                    Icon(Icons.verified_user_rounded, color: isDark ? AppColors.darkPrimary : AppColors.primary, size: 20),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: RichText(
-                        text: TextSpan(
-                          style: GoogleFonts.tajawal(
-                            fontSize: 12.5,
-                            color: isDark ? Colors.white : const Color(0xFF1E293B),
-                            fontWeight: FontWeight.w600,
-                            height: 1.45,
-                          ),
-                          children: const [
-                            TextSpan(text: 'عند الضغط على '),
-                            TextSpan(
-                              text: '«التالي»',
-                              style: TextStyle(fontWeight: FontWeight.w900, color: Color(0xFF10B981)),
-                            ),
-                            TextSpan(
-                              text: ' فإنك توافق على اتفاقية المستخدم وسياسة الخصوصية. جميع بياناتك تُحفظ محلياً 100% على جهازك ولا نجمع أي بيانات خارجية.',
-                            ),
-                          ],
+                      child: Text(
+                        'بمتابعتك فأنت توافق على شروط اتفاقية الاستخدام وسياسة الخصوصية المحلية (بياناتك محفوظة 100% على هاتفك).',
+                        style: GoogleFonts.alexandria(
+                          fontSize: 12,
+                          color: isDark ? AppColors.darkText : AppColors.ink,
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
@@ -653,13 +676,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       visualDensity: VisualDensity.compact,
                     ),
-                    icon: const Icon(Icons.info_outline_rounded, size: 15, color: Color(0xFF0D7377)),
+                    icon: Icon(Icons.info_outline_rounded, size: 15, color: isDark ? AppColors.darkAccent : AppColors.primary),
                     label: Text(
-                      'عرض بنود الاتفاقية وإخلاء المسؤولية 📄',
-                      style: GoogleFonts.tajawal(
+                      'عرض بنود الاتفاقية',
+                      style: GoogleFonts.alexandria(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: const Color(0xFF0D7377),
+                        color: isDark ? AppColors.darkAccent : AppColors.primary,
                       ),
                     ),
                   ),
@@ -667,6 +690,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 16),
         ],
       ),
     );
@@ -676,14 +700,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
         title: Row(
           children: [
-            const Icon(Icons.gavel_rounded, color: AppColors.primary, size: 22),
-            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: (isDark ? AppColors.darkPrimary : AppColors.primary).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.shield_rounded, color: isDark ? AppColors.darkPrimary : AppColors.primary, size: 22),
+            ),
+            const SizedBox(width: 10),
             Text(
-              'اتفاقية المستخدم والخصوصية',
+              'اتفاقية الاستخدام والخصوصية',
               style: GoogleFonts.changa(fontWeight: FontWeight.bold, fontSize: 16),
             ),
           ],
@@ -695,36 +729,43 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             children: [
               _buildAgreementItem(
                 icon: Icons.storage_rounded,
-                title: 'بياناتك محلية ١٠٠٪ (Offline)',
-                desc: 'جميع سجلات الطلاب، الحضور، الدرجات، والماليات تُحفظ بالكامل داخل قاعدة بيانات هاتفك فقط، ولا يتم إرسالها إلى أي خوادم سحابية.',
+                title: 'بياناتك ملكك ومحفوظة محلياً 100%',
+                desc: 'تُخزن جميع سجلات الطلاب، الحضور، الدرجات، والماليات على هاتفك دون مشاركة أو رفع تلقائي.',
                 isDark: isDark,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               _buildAgreementItem(
                 icon: Icons.privacy_tip_rounded,
-                title: 'حماية الخصوصية المطلقة',
-                desc: 'التطبيق لا يجمع أو يتتبع أو يبيع أي بيانات شخصية، جهات اتصال، أو سجلات محادثات واتساب إطلاقاً.',
+                title: 'خصوصية كاملة دون تتبع',
+                desc: 'لا يتتبع التطبيق محادثاتك أو جهات اتصالك، ويعمل بكفاءة دون الحاجة لإنترنت.',
                 isDark: isDark,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               _buildAgreementItem(
                 icon: Icons.backup_rounded,
-                title: 'إخلاء المسؤولية والنسخ الاحتياطي',
-                desc: 'المستخدم مسؤول مسؤولية تامة عن إنشاء وحفظ نسخ احتياطية دورية عبر قسم الإعدادات. لا يتحمل المطور أي مسؤولية عن فقدان أو تلف البيانات الناتج عن فرمتة الجهاز أو تلف الهاتف.',
+                title: 'النسخ الاحتياطي بأمان',
+                desc: 'يمكنك إنشاء نسخك الاحتياطية وتصدير ملفات PDF بضغطة زر وتأمينها بكلمة مرور.',
                 isDark: isDark,
               ),
             ],
           ),
         ),
         actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: isDark ? AppColors.darkPrimary : AppColors.primary,
+                foregroundColor: isDark ? AppColors.darkOnPrimary : Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              child: Text(
+                'فهمت وموافق',
+                style: GoogleFonts.alexandria(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
             ),
-            child: Text('موافق وفهمت ذلك', style: GoogleFonts.tajawal(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -748,7 +789,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             children: [
               Text(
                 title,
-                style: GoogleFonts.tajawal(
+                style: GoogleFonts.alexandria(
                   fontSize: 13,
                   fontWeight: FontWeight.bold,
                   color: isDark ? Colors.white : AppColors.ink,
@@ -757,7 +798,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               const SizedBox(height: 2),
               Text(
                 desc,
-                style: GoogleFonts.tajawal(
+                style: GoogleFonts.alexandria(
                   fontSize: 11.5,
                   color: isDark ? AppColors.darkMuted : AppColors.muted,
                   height: 1.35,
@@ -771,154 +812,73 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   // =============================================================
-  // STEP 2: Subjects Selection (Single vs Multiple Mode)
+  // STEP 2: Subjects Selection (Dual Shelf: Available Top / Selected Bottom)
   // =============================================================
-  Widget _buildStep2Subjects(bool isDark) {
-    final allAvailable = [
-      ...AppConstants.defaultSubjects,
-      ..._selectedSubjects.where((s) => !AppConstants.defaultSubjects.contains(s)),
-    ];
+  void _addCustomSubject() {
+    final val = _customSubjectController.text.trim();
+    if (val.isEmpty) return;
+    if (_selectedSubjects.contains(val)) {
+      AppToast.showInfo(
+        context,
+        'المادة "$val" مضافة بالفعل في قائمتك المختارة',
+        duration: const Duration(seconds: 2),
+      );
+      return;
+    }
+    setState(() {
+      _selectedSubjects.add(val);
+      _customSubjects.add(val);
+      _customSubjectController.clear();
+    });
+  }
 
+  Widget _buildStep2Subjects(bool isDark) {
     final primaryCol = isDark ? AppColors.darkPrimary : AppColors.primary;
 
+    // Available subjects = default subjects + custom subjects NOT currently in _selectedSubjects
+    final availableSubjects = <String>[
+      ...AppConstants.defaultSubjects.where((s) => !_selectedSubjects.contains(s)),
+      ..._customSubjects.where((s) => !_selectedSubjects.contains(s)),
+    ];
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 6),
+        // Title & Description (Right-Aligned)
         Text(
-          'ما هي المواد التي تُدرّسها؟ 📚',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.changa(
-            fontSize: 24,
+          'ما هي المواد التي تُدرّسها؟',
+          textAlign: TextAlign.right,
+          style: GoogleFonts.cairo(
+            fontSize: 22,
             fontWeight: FontWeight.bold,
             color: isDark ? const Color(0xFFF8FAFC) : AppColors.ink,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
-          'اختر مادة واحدة أو أكثر لتخصيص مجموعاتك وامتحاناتك وتقاريرك تلقائياً.',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.tajawal(
-            fontSize: 13.5,
+          'اختر مادتك الأساسية أو عدة مواد لتخصيص مجموعاتك وجدولك وتقاريرك.',
+          textAlign: TextAlign.right,
+          style: GoogleFonts.cairo(
+            fontSize: 13,
             color: isDark ? AppColors.darkMuted : AppColors.muted,
-            height: 1.45,
+            height: 1.5,
           ),
         ),
         const SizedBox(height: 18),
 
-        // Mode Switcher: Single Subject (Default) vs Multiple Subjects
-        Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : const Color(0xFFE2E8E4),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
-          ),
-          child: Row(
-            children: [
-              // Single Subject Mode (Default)
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    setState(() {
-                      _isSingleSubjectMode = true;
-                      if (_selectedSubjects.length > 1) {
-                        _selectedSubjects = [_selectedSubjects.first];
-                      }
-                    });
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      color: _isSingleSubjectMode
-                          ? (isDark ? AppColors.darkPrimary : AppColors.primary)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _isSingleSubjectMode ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                          size: 16,
-                          color: _isSingleSubjectMode
-                              ? (isDark ? AppColors.darkBg : Colors.white)
-                              : (isDark ? Colors.white70 : AppColors.ink),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'مادة واحدة (افتراضي)',
-                          style: GoogleFonts.tajawal(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                            color: _isSingleSubjectMode
-                                ? (isDark ? AppColors.darkBg : Colors.white)
-                                : (isDark ? Colors.white70 : AppColors.ink),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // Multiple Subjects Mode
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    setState(() {
-                      _isSingleSubjectMode = false;
-                    });
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      color: !_isSingleSubjectMode
-                          ? (isDark ? AppColors.darkPrimary : AppColors.primary)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          !_isSingleSubjectMode ? Icons.check_box : Icons.check_box_outline_blank,
-                          size: 16,
-                          color: !_isSingleSubjectMode
-                              ? (isDark ? AppColors.darkBg : Colors.white)
-                              : (isDark ? Colors.white70 : AppColors.ink),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'مواد متعددة',
-                          style: GoogleFonts.tajawal(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                            color: !_isSingleSubjectMode
-                                ? (isDark ? AppColors.darkBg : Colors.white)
-                                : (isDark ? Colors.white70 : AppColors.ink),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
-        // Subjects Grid Container
+        // UNIFIED CONNECTED CARD (Selected at Top, Available below)
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: isDark ? AppColors.darkCard : Colors.white,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: _selectedSubjects.isNotEmpty
+                  ? primaryCol.withValues(alpha: 0.35)
+                  : (isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
+              width: _selectedSubjects.isNotEmpty ? 1.5 : 1.0,
+            ),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
@@ -930,147 +890,345 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // 1. Top Section: Selected Subjects
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.auto_stories_rounded, size: 18, color: primaryCol),
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: primaryCol.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(Icons.check_circle_rounded, size: 18, color: primaryCol),
+                      ),
                       const SizedBox(width: 8),
                       Text(
-                        _isSingleSubjectMode ? 'اختر مادتك الأساسية' : 'اختر المواد التي تدرّسها',
-                        style: GoogleFonts.changa(
-                          fontSize: 13.5,
+                        'المواد المختارة',
+                        style: GoogleFonts.cairo(
+                          fontSize: 14.5,
                           fontWeight: FontWeight.bold,
                           color: isDark ? AppColors.darkText : AppColors.ink,
                         ),
                       ),
                     ],
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: primaryCol.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '${ArabicNumbers.convert(_selectedSubjects.length)} مختارة',
-                      style: GoogleFonts.tajawal(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                        color: primaryCol,
+                  if (_selectedSubjects.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: primaryCol.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(8),
                       ),
+                      child: Text(
+                        '${ArabicNumbers.convert(_selectedSubjects.length)} مختارة',
+                        style: GoogleFonts.cairo(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: primaryCol,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _selectedSubjects.isNotEmpty
+                    ? 'اضغط على أي مادة لإزالتها من قائمتك'
+                    : 'لم تختر أي مادة بعد. اضغط على أي مادة أدناه لإضافتها لقائمتك',
+                textAlign: TextAlign.right,
+                style: GoogleFonts.cairo(
+                  fontSize: 12,
+                  color: isDark ? AppColors.darkMuted : AppColors.muted,
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Selected Subjects Chips or Empty Placeholder
+              if (_selectedSubjects.isNotEmpty)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.start,
+                  children: _selectedSubjects.map((subject) {
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          setState(() {
+                            _selectedSubjects.remove(subject);
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: primaryCol,
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: primaryCol.withValues(alpha: 0.25),
+                                blurRadius: 5,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                subject,
+                                style: GoogleFonts.cairo(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? AppColors.darkBg : Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.close_rounded,
+                                size: 14,
+                                color: isDark ? AppColors.darkBg : Colors.white,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.touch_app_outlined, size: 18, color: primaryCol),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'اختر مادة واحدة على الأقل لتفعيل زر المتابعة',
+                          style: GoogleFonts.cairo(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? AppColors.darkMuted : AppColors.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              // Connecting Divider
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Row(
+                  children: [
+                    Expanded(child: Divider(color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0), height: 1)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Text(
+                        'المواد المتاحة للإضافة',
+                        style: GoogleFonts.cairo(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.darkMuted : AppColors.muted,
+                        ),
+                      ),
+                    ),
+                    Expanded(child: Divider(color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0), height: 1)),
+                  ],
+                ),
+              ),
+
+              // 2. Bottom Section: Available Subjects Chips
+              if (availableSubjects.isNotEmpty)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.start,
+                  children: availableSubjects.map((subject) {
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          setState(() {
+                            _selectedSubjects.add(subject);
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                subject,
+                                style: GoogleFonts.cairo(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? AppColors.darkText : AppColors.ink,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.add_circle_outline_rounded,
+                                size: 15,
+                                color: primaryCol,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: primaryCol.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.check_circle_outline_rounded, size: 16, color: primaryCol),
+                      const SizedBox(width: 8),
+                      Text(
+                        'تمت إضافة جميع المواد المقترحة ✨',
+                        style: GoogleFonts.cairo(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: primaryCol,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // Custom Subject Addition Card
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkCard : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.edit_note_rounded, size: 20, color: primaryCol),
+                  const SizedBox(width: 8),
+                  Text(
+                    'هل تدرّس مادة أخرى غير موجودة؟',
+                    style: GoogleFonts.cairo(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? AppColors.darkText : AppColors.ink,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: allAvailable.map((subject) {
-                  final isSelected = _selectedSubjects.contains(subject);
-                  return FilterChip(
-                    label: Text(subject),
-                    selected: isSelected,
-                    onSelected: (selected) {
-                      setState(() {
-                        if (_isSingleSubjectMode) {
-                          // Single mode: select only this subject
-                          _selectedSubjects = [subject];
-                        } else {
-                          // Multi mode: toggle
-                          if (selected) {
-                            _selectedSubjects.add(subject);
-                          } else {
-                            if (_selectedSubjects.length > 1) {
-                              _selectedSubjects.remove(subject);
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('يجب اختيار مادة واحدة على الأقل', style: GoogleFonts.tajawal()),
-                                  duration: const Duration(seconds: 1),
-                                ),
-                              );
-                            }
-                          }
-                        }
-                      });
-                    },
-                    selectedColor: primaryCol,
-                    checkmarkColor: isDark ? AppColors.darkBg : Colors.white,
-                    backgroundColor: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F2),
-                    labelStyle: GoogleFonts.tajawal(
-                      fontSize: 13,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                      color: isSelected
-                          ? (isDark ? AppColors.darkBg : Colors.white)
-                          : (isDark ? AppColors.darkText : Colors.black87),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(
-                        color: isSelected
-                            ? primaryCol
-                            : (isDark ? AppColors.darkBorder : const Color(0xFFE2E8E4)),
-                        width: isSelected ? 1.5 : 0.8,
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-
-              const SizedBox(height: 16),
-              const Divider(height: 1),
-              const SizedBox(height: 14),
-
-              // Add custom subject row
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _customSubjectController,
-                      style: GoogleFonts.tajawal(fontSize: 13.5, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black),
+                      textAlign: TextAlign.right,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _addCustomSubject(),
+                      style: GoogleFonts.cairo(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black,
+                      ),
                       decoration: InputDecoration(
-                        hintText: 'أدخل مادة أخرى مخصصة...',
-                        hintStyle: GoogleFonts.tajawal(fontSize: 12, color: isDark ? AppColors.darkMuted : Colors.black38),
+                        hintText: 'اكتب اسم المادة (مثال: فلسفة، دراسات...)...',
+                        hintStyle: GoogleFonts.cairo(
+                          fontSize: 12,
+                          color: isDark ? AppColors.darkMuted : Colors.black38,
+                        ),
                         isDense: true,
                         filled: true,
                         fillColor: isDark ? AppColors.darkSurface : const Color(0xFFF8FAFA),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
+                          borderSide: BorderSide(
+                            color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: primaryCol,
+                            width: 1.5,
+                          ),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      final val = _customSubjectController.text.trim();
-                      if (val.isNotEmpty && !_selectedSubjects.contains(val)) {
-                        setState(() {
-                          if (_isSingleSubjectMode) {
-                            _selectedSubjects = [val];
-                          } else {
-                            _selectedSubjects.add(val);
-                          }
-                          _customSubjectController.clear();
-                        });
-                      }
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: primaryCol,
-                      foregroundColor: isDark ? AppColors.darkBg : Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(
-                      'إضافة',
-                      style: GoogleFonts.changa(fontSize: 12, fontWeight: FontWeight.bold),
+                  AppScaleButton(
+                    onTap: _addCustomSubject,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: primaryCol,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.add_rounded,
+                            size: 18,
+                            color: isDark ? AppColors.darkBg : Colors.white,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'إضافة',
+                            style: GoogleFonts.cairo(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? AppColors.darkBg : Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -1089,12 +1247,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final primaryCol = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 6),
         Text(
-          'كيف تود بدء الاستخدام؟ 🚀',
-          textAlign: TextAlign.center,
+          'كيف تود بدء الاستخدام؟',
+          textAlign: TextAlign.right,
           style: GoogleFonts.changa(
             fontSize: 24,
             fontWeight: FontWeight.bold,
@@ -1104,16 +1262,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const SizedBox(height: 8),
         Text(
           'اختر الطريقة التي تفضلها لبدء استخدام المنظومة، ثم اضغط «التالي» للمتابعة.',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.tajawal(
+          textAlign: TextAlign.right,
+          style: GoogleFonts.alexandria(
             fontSize: 13.5,
             color: isDark ? AppColors.darkMuted : AppColors.muted,
             height: 1.45,
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        // Option 1: Quick Default Setup (No Gradients)
+        // Option 1: Quick Default Setup
         GestureDetector(
           onTap: () => setState(() => _setupMode = 'default'),
           child: AnimatedContainer(
@@ -1126,7 +1284,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: _setupMode == 'default' ? primaryCol : (isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
-                width: _setupMode == 'default' ? 2.2 : 1.2,
+                width: _setupMode == 'default' ? 2.0 : 1.0,
               ),
               boxShadow: [
                 BoxShadow(
@@ -1157,16 +1315,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'الاستمرار بالإعدادات الافتراضية ⚡',
+                            'الاستمرار بالإعدادات الافتراضية',
                             style: GoogleFonts.changa(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
                               color: isDark ? Colors.white : AppColors.ink,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             'بدء سريع ومباشر بأفضل الخيارات الموصى بها',
-                            style: GoogleFonts.tajawal(
+                            style: GoogleFonts.alexandria(
                               fontSize: 11.5,
                               color: isDark ? AppColors.darkMuted : AppColors.muted,
                             ),
@@ -1177,28 +1336,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     Icon(
                       _setupMode == 'default' ? Icons.radio_button_checked : Icons.radio_button_unchecked,
                       color: _setupMode == 'default' ? primaryCol : (isDark ? AppColors.darkMuted : Colors.grey),
-                      size: 24,
+                      size: 22,
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                const Divider(height: 1),
                 const SizedBox(height: 10),
                 Text(
-                  'تطبيق الإعدادات القياسية تلقائياً، تخطي خطوات القفل وتخصيص المظهر الآن، والانتقال فوراً للبدء في إضافة المجموعات والطلاب. يمكنك تعديل أي إعداد لاحقاً في أي وقت من شاشة الإعدادات.',
-                  style: GoogleFonts.tajawal(
-                    fontSize: 12.5,
-                    color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+                  'تطبيق الإعدادات القياسية والانتقال مباشرة للبدء في إدارة المجموعات والطلاب. يمكنك تعديل أي إعداد لاحقاً.',
+                  style: GoogleFonts.alexandria(
+                    fontSize: 12,
+                    color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
                     height: 1.45,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   children: [
-                    _buildFeaturePill('⚡ تشغيل مباشر', primaryCol, isDark),
-                    _buildFeaturePill('⚙️ إعدادات قياسية', primaryCol, isDark),
-                    _buildFeaturePill('⏱️ توفير الوقت', primaryCol, isDark),
+                    _buildFeaturePill('تشغيل مباشر', primaryCol, isDark),
+                    _buildFeaturePill('إعدادات قياسية', primaryCol, isDark),
                   ],
                 ),
               ],
@@ -1206,9 +1362,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
 
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
 
-        // Option 2: Detailed Customization (No Gradients)
+        // Option 2: Detailed Customization
         GestureDetector(
           onTap: () => setState(() => _setupMode = 'custom'),
           child: AnimatedContainer(
@@ -1221,7 +1377,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: _setupMode == 'custom' ? primaryCol : (isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
-                width: _setupMode == 'custom' ? 2.2 : 1.2,
+                width: _setupMode == 'custom' ? 2.0 : 1.0,
               ),
               boxShadow: [
                 BoxShadow(
@@ -1252,16 +1408,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'تخصيص الإعدادات بالتفصيل 🛠️',
+                            'تخصيص الإعدادات بالتفصيل',
                             style: GoogleFonts.changa(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
                               color: isDark ? Colors.white : AppColors.ink,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             'ضبط المظهر وحجم الخط، الأمان، والصلاحيات',
-                            style: GoogleFonts.tajawal(
+                            style: GoogleFonts.alexandria(
                               fontSize: 11.5,
                               color: isDark ? AppColors.darkMuted : AppColors.muted,
                             ),
@@ -1272,30 +1429,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     Icon(
                       _setupMode == 'custom' ? Icons.radio_button_checked : Icons.radio_button_unchecked,
                       color: _setupMode == 'custom' ? primaryCol : (isDark ? AppColors.darkMuted : Colors.grey),
-                      size: 24,
+                      size: 22,
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                const Divider(height: 1),
                 const SizedBox(height: 10),
                 Text(
-                  'المرور على خطوات التخصيص خطوة بخطوة: اختيار المظهر (داكن/فاتح)، حجم الخط، قفل الشاشة برمز PIN وسؤال الأمان، وتفعيل صلاحيات التنبيهات والمنبه الدقيق، والانضمام لمجتمع المعلمين.',
-                  style: GoogleFonts.tajawal(
-                    fontSize: 12.5,
-                    color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+                  'المرور على خطوات التخصيص: اختيار المظهر (داكن/فاتح)، حجم الخط المناسب، وقفل PIN للأمان.',
+                  style: GoogleFonts.alexandria(
+                    fontSize: 12,
+                    color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
                     height: 1.45,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
-                  runSpacing: 4,
                   children: [
-                    _buildFeaturePill('🎨 المظهر والخط', const Color(0xFF0D7377), isDark),
-                    _buildFeaturePill('🔒 أمان وPIN', const Color(0xFF0D7377), isDark),
-                    _buildFeaturePill('🔔 الصلاحيات', const Color(0xFF0D7377), isDark),
-                    _buildFeaturePill('💬 مجتمع المعلمين', const Color(0xFF0D7377), isDark),
+                    _buildFeaturePill('المظهر والخط', const Color(0xFF0D7377), isDark),
+                    _buildFeaturePill('أمان PIN', const Color(0xFF0D7377), isDark),
                   ],
                 ),
               ],
@@ -1317,7 +1469,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
       child: Text(
         text,
-        style: GoogleFonts.tajawal(
+        style: GoogleFonts.alexandria(
           fontSize: 11,
           fontWeight: FontWeight.bold,
           color: isDark ? Colors.white : color,
@@ -1333,12 +1485,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final primaryCol = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 6),
         Text(
-          'المظهر وحجم الخط ✨',
-          textAlign: TextAlign.center,
+          'المظهر وحجم الخط',
+          textAlign: TextAlign.right,
           style: GoogleFonts.changa(
             fontSize: 24,
             fontWeight: FontWeight.bold,
@@ -1348,8 +1500,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const SizedBox(height: 8),
         Text(
           'خصص مظهر التطبيق وحجم الخط المناسب لعينيك لتجربة استخدام مريحة.',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.tajawal(
+          textAlign: TextAlign.right,
+          style: GoogleFonts.alexandria(
             fontSize: 13.5,
             color: isDark ? AppColors.darkMuted : AppColors.muted,
             height: 1.45,
@@ -1357,258 +1509,125 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 20),
 
-        // Dark Mode Option Card
-        GestureDetector(
-          onTap: () {
-            setState(() {
-              _isDarkSelected = true;
-              _isExamModeSelected = false;
-            });
-            context.read<SettingsProvider>().setAppThemeMode('dark');
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF121A15),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: (_isDarkSelected && !_isExamModeSelected) ? AppColors.darkPrimary : const Color(0xFF24382D),
-                width: (_isDarkSelected && !_isExamModeSelected) ? 2.2 : 1.0,
-              ),
-              boxShadow: [
-                if (_isDarkSelected && !_isExamModeSelected)
-                  BoxShadow(
-                    color: AppColors.darkPrimary.withValues(alpha: 0.25),
-                    blurRadius: 12,
-                    offset: const Offset(0, 3),
-                  ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
+        // Theme Mode: Side-by-side Square Cards
+        Row(
+          children: [
+            // Dark Mode Square Card
+            Expanded(
+              child: GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _isDarkSelected = true;
+                    _isExamModeSelected = false;
+                  });
+                  context.read<SettingsProvider>().setAppThemeMode('dark');
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1F2E25),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(Icons.dark_mode_rounded, color: AppColors.darkPrimary, size: 26),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'الوضع الداكن (Dark Mode) 🌙',
-                        style: GoogleFonts.changa(fontSize: 14.5, fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'خلفية ليلية زمردية عميقة ومريحة للعين',
-                        style: GoogleFonts.tajawal(fontSize: 11.5, color: AppColors.darkMuted),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  (_isDarkSelected && !_isExamModeSelected) ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-                  color: (_isDarkSelected && !_isExamModeSelected) ? AppColors.darkPrimary : AppColors.darkMuted,
-                  size: 22,
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Light Mode Option Card
-        GestureDetector(
-          onTap: () {
-            setState(() {
-              _isDarkSelected = false;
-              _isExamModeSelected = false;
-            });
-            context.read<SettingsProvider>().setAppThemeMode('light');
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: (!_isDarkSelected && !_isExamModeSelected) ? AppColors.primary : const Color(0xFFCBD5E1),
-                width: (!_isDarkSelected && !_isExamModeSelected) ? 2.2 : 1.0,
-              ),
-              boxShadow: [
-                if (!_isDarkSelected && !_isExamModeSelected)
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.2),
-                    blurRadius: 12,
-                    offset: const Offset(0, 3),
-                  ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDCFCE7),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(Icons.light_mode_rounded, color: AppColors.primary, size: 26),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'الوضع الفاتح (Light Mode) 🌞',
-                        style: GoogleFonts.changa(fontSize: 14.5, fontWeight: FontWeight.bold, color: AppColors.ink),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'خلفية ناصعة أنيقة بنقاء الزمرد والغابات',
-                        style: GoogleFonts.tajawal(fontSize: 11.5, color: const Color(0xFF475569)),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  (!_isDarkSelected && !_isExamModeSelected) ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-                  color: (!_isDarkSelected && !_isExamModeSelected) ? AppColors.primary : Colors.grey,
-                  size: 22,
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Exam Mode Option Card
-        GestureDetector(
-          onTap: () {
-            setState(() {
-              _isExamModeSelected = !_isExamModeSelected;
-              if (_isExamModeSelected) _isDarkSelected = true;
-            });
-            context.read<SettingsProvider>().setAppThemeMode(_isExamModeSelected ? 'exam' : (_isDarkSelected ? 'dark' : 'light'));
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              gradient: _isExamModeSelected
-                  ? const LinearGradient(
-                      colors: [Color(0xFF050C0E), Color(0xFF0D2320), Color(0xFF001A17)],
-                      begin: Alignment.topRight,
-                      end: Alignment.bottomLeft,
-                    )
-                  : null,
-              color: _isExamModeSelected ? null : (isDark ? const Color(0xFF121A15) : const Color(0xFFF3F4F6)),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: _isExamModeSelected
-                    ? const Color(0xFF00E5CC)
-                    : (isDark ? const Color(0xFF24382D) : const Color(0xFFCBD5E1)),
-                width: _isExamModeSelected ? 2.0 : 1.0,
-              ),
-              boxShadow: _isExamModeSelected
-                  ? [
-                      BoxShadow(
-                        color: const Color(0xFF00E5CC).withValues(alpha: 0.25),
-                        blurRadius: 18,
-                        spreadRadius: 1,
-                        offset: const Offset(0, 4),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: _isExamModeSelected
-                        ? const Color(0xFF00E5CC).withValues(alpha: 0.15)
-                        : (isDark ? const Color(0xFF1F2E25) : const Color(0xFFE5E7EB)),
-                    borderRadius: BorderRadius.circular(14),
-                    border: _isExamModeSelected
-                        ? Border.all(color: const Color(0xFF00E5CC).withValues(alpha: 0.5))
-                        : null,
-                  ),
-                  child: Icon(
-                    Icons.science_rounded,
-                    color: _isExamModeSelected ? const Color(0xFF00E5CC) : (isDark ? AppColors.darkMuted : Colors.grey),
-                    size: 26,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            'وضع الاختبار 🧪',
-                            style: GoogleFonts.changa(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.bold,
-                              color: _isExamModeSelected
-                                  ? const Color(0xFF00E5CC)
-                                  : (isDark ? Colors.white70 : AppColors.muted),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFF00E5CC), Color(0xFFFFC84A)],
-                              ),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              'مميز',
-                              style: GoogleFonts.tajawal(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w900,
-                                color: const Color(0xFF050C0E),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'أسود فضائي عميق · نيون تيل كهربائي · ذهبي كهرماني',
-                        style: GoogleFonts.tajawal(
-                          fontSize: 11.5,
-                          color: _isExamModeSelected
-                              ? const Color(0xFF6B9E9A)
-                              : (isDark ? AppColors.darkMuted : AppColors.muted),
+                    color: const Color(0xFF101915),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: (_isDarkSelected && !_isExamModeSelected) ? AppColors.darkPrimary : const Color(0xFF26362D),
+                      width: (_isDarkSelected && !_isExamModeSelected) ? 2.2 : 1.0,
+                    ),
+                    boxShadow: [
+                      if (_isDarkSelected && !_isExamModeSelected)
+                        BoxShadow(
+                          color: AppColors.darkPrimary.withValues(alpha: 0.25),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
                         ),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF143526),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(Icons.dark_mode_rounded, color: AppColors.darkPrimary, size: 26),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'الوضع الداكن',
+                        style: GoogleFonts.changa(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
+                      ),
+                      const SizedBox(height: 6),
+                      Icon(
+                        (_isDarkSelected && !_isExamModeSelected) ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+                        size: 20,
+                        color: (_isDarkSelected && !_isExamModeSelected) ? AppColors.darkPrimary : Colors.white38,
                       ),
                     ],
                   ),
                 ),
-                Icon(
-                  _isExamModeSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                  color: _isExamModeSelected ? const Color(0xFF00E5CC) : (isDark ? AppColors.darkMuted : Colors.grey),
-                  size: 22,
-                ),
-              ],
+              ),
             ),
-          ),
+            const SizedBox(width: 12),
+            // Light Mode Square Card
+            Expanded(
+              child: GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _isDarkSelected = false;
+                    _isExamModeSelected = false;
+                  });
+                  context.read<SettingsProvider>().setAppThemeMode('light');
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: (!_isDarkSelected && !_isExamModeSelected) ? AppColors.primary : const Color(0xFFCBD5E1),
+                      width: (!_isDarkSelected && !_isExamModeSelected) ? 2.2 : 1.0,
+                    ),
+                    boxShadow: [
+                      if (!_isDarkSelected && !_isExamModeSelected)
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.2),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDCFCE7),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(Icons.light_mode_rounded, color: AppColors.primary, size: 26),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'الوضع الفاتح',
+                        style: GoogleFonts.changa(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.ink),
+                      ),
+                      const SizedBox(height: 6),
+                      Icon(
+                        (!_isDarkSelected && !_isExamModeSelected) ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+                        size: 20,
+                        color: (!_isDarkSelected && !_isExamModeSelected) ? AppColors.primary : Colors.grey,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 16),
 
-        // Font Scale Selection Card
+        // Font Scale Selection Card with Slider
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1635,29 +1654,67 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'حجم الخط المفضل 🔍',
+                          'حجم الخط المفضل',
                           style: GoogleFonts.changa(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : AppColors.ink),
                         ),
                         Text(
-                          'اختر حجم النصوص المناسب للقراءة في جميع الشاشات',
-                          style: GoogleFonts.tajawal(fontSize: 11, color: isDark ? AppColors.darkMuted : AppColors.muted),
+                          'حرك المؤشر لاختيار حجم الخط المناسب',
+                          style: GoogleFonts.alexandria(fontSize: 11, color: isDark ? AppColors.darkMuted : AppColors.muted),
                         ),
                       ],
                     ),
                   ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: primaryCol.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      _selectedFontScale <= 0.9
+                          ? 'صغير'
+                          : (_selectedFontScale <= 1.05
+                              ? 'متوسط'
+                              : (_selectedFontScale <= 1.18 ? 'كبير' : 'كبير جداً')),
+                      style: GoogleFonts.alexandria(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: primaryCol,
+                      ),
+                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 14),
-
-              // Font Size Selector Pills
-              Row(
-                children: [
-                  _buildFontScaleButton(label: 'عادي', scale: 0.95, isDark: isDark, primaryCol: primaryCol),
-                  const SizedBox(width: 8),
-                  _buildFontScaleButton(label: 'متوسط (افتراضي)', scale: 1.0, isDark: isDark, primaryCol: primaryCol),
-                  const SizedBox(width: 8),
-                  _buildFontScaleButton(label: 'كبير ومريح', scale: 1.15, isDark: isDark, primaryCol: primaryCol),
-                ],
+              const SizedBox(height: 10),
+              SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  activeTrackColor: primaryCol,
+                  inactiveTrackColor: primaryCol.withValues(alpha: 0.2),
+                  thumbColor: primaryCol,
+                  overlayColor: primaryCol.withValues(alpha: 0.15),
+                  trackHeight: 4,
+                ),
+                child: Slider(
+                  value: _selectedFontScale,
+                  min: 0.85,
+                  max: 1.25,
+                  divisions: 4,
+                  onChanged: (val) {
+                    setState(() => _selectedFontScale = val);
+                    context.read<SettingsProvider>().setFontScale(val);
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('أ-', style: GoogleFonts.alexandria(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkMuted : AppColors.muted)),
+                    Text('افتراضي', style: GoogleFonts.alexandria(fontSize: 11, color: isDark ? AppColors.darkMuted : AppColors.muted)),
+                    Text('أ+', style: GoogleFonts.alexandria(fontSize: 15, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkMuted : AppColors.muted)),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1700,7 +1757,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'خط عريض مميز (Bold Font) ✍️',
+                            'خط عريض مميز (Bold Font)',
                             style: GoogleFonts.changa(
                               fontSize: 14,
                               fontWeight: _isBoldSelected ? FontWeight.w900 : FontWeight.bold,
@@ -1710,7 +1767,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           const SizedBox(height: 2),
                           Text(
                             'يجعل جميع نصوص التطبيق بارزة وعريضة وواضحة جداً',
-                            style: GoogleFonts.tajawal(fontSize: 11, color: isDark ? AppColors.darkMuted : AppColors.muted),
+                            style: GoogleFonts.alexandria(fontSize: 11, color: isDark ? AppColors.darkMuted : AppColors.muted),
                           ),
                         ],
                       ),
@@ -1743,9 +1800,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       Expanded(
                         child: Text(
                           _isBoldSelected
-                              ? 'معاينة: مرحباً بك يا أستاذنا في مساعد المعلم 🌟'
-                              : 'معاينة: مرحباً بك يا أستاذنا في مساعد المعلم ✨',
-                          style: GoogleFonts.tajawal(
+                              ? 'معاينة: مرحباً بك يا أستاذنا في مساعد المعلم'
+                              : 'معاينة: مرحباً بك يا أستاذنا في مساعد المعلم',
+                          style: GoogleFonts.alexandria(
                             fontSize: 12.5 * _selectedFontScale,
                             fontWeight: _isBoldSelected ? FontWeight.w900 : FontWeight.w600,
                             color: isDark ? Colors.white : AppColors.ink,
@@ -1763,50 +1820,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  Widget _buildFontScaleButton({
-    required String label,
-    required double scale,
-    required bool isDark,
-    required Color primaryCol,
-  }) {
-    final isSelected = (_selectedFontScale - scale).abs() < 0.05;
-
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setState(() => _selectedFontScale = scale);
-          context.read<SettingsProvider>().setFontScale(scale);
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? primaryCol
-                : (isDark ? AppColors.darkSurface : const Color(0xFFF1F5F2)),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? primaryCol : (isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
-            ),
-          ),
-          child: Center(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.tajawal(
-                fontSize: 11.5,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                color: isSelected
-                    ? (isDark ? AppColors.darkBg : Colors.white)
-                    : (isDark ? Colors.white70 : AppColors.ink),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   // =============================================================
   // STEP 5: App Security (PIN & Optional Security Question)
   // =============================================================
@@ -1814,12 +1827,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final primaryCol = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 6),
         Text(
-          'أمان التطبيق وقفل الشاشة 🔒',
-          textAlign: TextAlign.center,
+          'أمان التطبيق وقفل الشاشة',
+          textAlign: TextAlign.right,
           style: GoogleFonts.changa(
             fontSize: 24,
             fontWeight: FontWeight.bold,
@@ -1829,8 +1842,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const SizedBox(height: 8),
         Text(
           'احمِ بيانات الطلاب وسجلاتك برمز PIN سريع وبصمة الإصبع عند فتح التطبيق.',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.tajawal(
+          textAlign: TextAlign.right,
+          style: GoogleFonts.alexandria(
             fontSize: 13.5,
             color: isDark ? AppColors.darkMuted : AppColors.muted,
             height: 1.45,
@@ -1869,7 +1882,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
                 subtitle: Text(
                   _enableLock ? 'التطبيق محمي برمز PIN' : 'غير مفعل (دخول مباشر بدون قفل)',
-                  style: GoogleFonts.tajawal(fontSize: 11.5, color: isDark ? AppColors.darkMuted : AppColors.muted),
+                  style: GoogleFonts.alexandria(fontSize: 11.5, color: isDark ? AppColors.darkMuted : AppColors.muted),
                 ),
                 value: _enableLock,
                 activeThumbColor: primaryCol,
@@ -1882,8 +1895,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
                 // PIN input
                 Text(
-                  'أدخل رمز PIN المكون من 4 إلى 6 أرقام *',
-                  style: GoogleFonts.tajawal(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
+                  'أدخل رمز PIN (من 4 إلى 6 أرقام) *',
+                  style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
                 ),
                 const SizedBox(height: 6),
                 TextFormField(
@@ -1891,6 +1904,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   keyboardType: TextInputType.number,
                   obscureText: true,
                   maxLength: 6,
+                  onChanged: (_) => setState(() {}),
                   style: GoogleFonts.changa(
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
@@ -1900,13 +1914,68 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   textAlign: TextAlign.center,
                   decoration: InputDecoration(
                     hintText: '••••',
-                    hintStyle: GoogleFonts.changa(letterSpacing: 8, color: Colors.grey),
+                    hintStyle: GoogleFonts.changa(letterSpacing: 8, color: isDark ? AppColors.darkMuted : AppColors.muted),
                     counterText: '',
                     filled: true,
                     fillColor: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F2),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                   ),
                 ),
+                const SizedBox(height: 12),
+
+                // Confirm PIN input
+                Text(
+                  'تأكيد رمز PIN *',
+                  style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
+                ),
+                const SizedBox(height: 6),
+                TextFormField(
+                  controller: _confirmPinController,
+                  keyboardType: TextInputType.number,
+                  obscureText: true,
+                  maxLength: 6,
+                  onChanged: (_) => setState(() {}),
+                  style: GoogleFonts.changa(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 8,
+                    color: isDark ? Colors.white : Colors.black,
+                  ),
+                  textAlign: TextAlign.center,
+                  decoration: InputDecoration(
+                    hintText: '••••',
+                    hintStyle: GoogleFonts.changa(letterSpacing: 8, color: isDark ? AppColors.darkMuted : AppColors.muted),
+                    counterText: '',
+                    filled: true,
+                    fillColor: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F2),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                  ),
+                ),
+                if (_enableLock && _pinController.text.trim().length >= 4 && _confirmPinController.text.isNotEmpty && _confirmPinController.text.trim() != _pinController.text.trim()) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(Icons.error_outline_rounded, size: 16, color: AppColors.red),
+                      const SizedBox(width: 6),
+                      Text(
+                        'الرمزان غير متطابقين، يرجى إعادة التأكد',
+                        style: GoogleFonts.alexandria(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.red),
+                      ),
+                    ],
+                  ),
+                ] else if (_enableLock && _pinController.text.trim().length >= 4 && _confirmPinController.text.trim() == _pinController.text.trim()) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(Icons.check_circle_outline_rounded, size: 16, color: Color(0xFF16A34A)),
+                      const SizedBox(width: 6),
+                      Text(
+                        'تم تطابق رمز PIN بنجاح',
+                        style: GoogleFonts.alexandria(fontSize: 11.5, fontWeight: FontWeight.bold, color: const Color(0xFF16A34A)),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
 
                 // Biometrics toggle
@@ -1919,7 +1988,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ),
                   title: Text(
                     'فتح القفل ببصمة الإصبع أو الوجه',
-                    style: GoogleFonts.tajawal(fontSize: 13, fontWeight: FontWeight.bold),
+                    style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                   value: _enableBiometric,
                   activeThumbColor: primaryCol,
@@ -1936,7 +2005,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     Expanded(
                       child: Text(
                         'إضافة سؤال أمان اختياري لاستعادة الرمز',
-                        style: GoogleFonts.tajawal(fontSize: 13, fontWeight: FontWeight.bold),
+                        style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold),
                       ),
                     ),
                     Checkbox(
@@ -1961,13 +2030,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       children: [
                         Text(
                           'سؤال الأمان:',
-                          style: GoogleFonts.tajawal(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkMuted : AppColors.muted),
+                          style: GoogleFonts.alexandria(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkMuted : AppColors.muted),
                         ),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<String>(
                           initialValue: _selectedSecurityQuestion,
                           isExpanded: true,
-                          style: GoogleFonts.tajawal(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black),
+                          style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black),
                           dropdownColor: isDark ? AppColors.darkCard : Colors.white,
                           decoration: InputDecoration(
                             isDense: true,
@@ -1980,34 +2049,40 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               child: Text(q, overflow: TextOverflow.ellipsis),
                             );
                           }).toList(),
-                          onChanged: (val) {
-                            if (val != null) setState(() => _selectedSecurityQuestion = val);
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _selectedSecurityQuestion = v);
+                            }
                           },
                         ),
                         if (_selectedSecurityQuestion == 'سؤال مخصص...') ...[
                           const SizedBox(height: 8),
                           TextField(
                             controller: _customSecurityQuestionController,
-                            style: GoogleFonts.tajawal(fontSize: 13, color: isDark ? Colors.white : Colors.black),
+                            style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black),
                             decoration: InputDecoration(
                               hintText: 'اكتب سؤال الأمان المخصص...',
+                              hintStyle: GoogleFonts.alexandria(fontSize: 12, color: isDark ? AppColors.darkMuted : AppColors.muted),
                               isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             ),
                           ),
                         ],
                         const SizedBox(height: 10),
                         Text(
-                          'إجابة سؤال الأمان:',
-                          style: GoogleFonts.tajawal(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkMuted : AppColors.muted),
+                          'إجابة السؤال *:',
+                          style: GoogleFonts.alexandria(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkMuted : AppColors.muted),
                         ),
                         const SizedBox(height: 6),
                         TextField(
                           controller: _securityAnswerController,
-                          style: GoogleFonts.tajawal(fontSize: 13.5, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black),
+                          style: GoogleFonts.alexandria(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black),
                           decoration: InputDecoration(
-                            hintText: 'أدخل الإجابة السرية...',
+                            hintText: 'أدخل إجابة الأمان...',
+                            hintStyle: GoogleFonts.alexandria(fontSize: 12, color: isDark ? AppColors.darkMuted : AppColors.muted),
                             isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                           ),
                         ),
@@ -2024,302 +2099,100 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   // =============================================================
-  // STEP 6: Permissions (Auto Requested upon Entry)
+  // STEP 6: Egypt Teachers WhatsApp Community (جروب معلمي مصر 🇪🇬)
   // =============================================================
-  Widget _buildStep6Permissions(bool isDark) {
-    final primaryCol = isDark ? AppColors.darkPrimary : AppColors.primary;
-
+  Widget _buildStep6EgyptCommunity(bool isDark) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 6),
+        const SizedBox(height: 12),
         Text(
-          'الصلاحيات والتنبيهات 🔔',
-          textAlign: TextAlign.center,
+          'جروب معلمي مصر على واتساب',
+          textAlign: TextAlign.right,
           style: GoogleFonts.changa(
             fontSize: 24,
             fontWeight: FontWeight.bold,
             color: isDark ? const Color(0xFFF8FAFC) : AppColors.ink,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Text(
-          'تم طلب الصلاحيات لضمان وصول منبه ومواعيد الحصص وإشعارات السداد في وقتها بدقة.',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.tajawal(
+          'انضم لمجتمع المعلمين لتبادل الخبرات والمذكرات والدعم الفني المباشر.',
+          textAlign: TextAlign.right,
+          style: GoogleFonts.alexandria(
             fontSize: 13.5,
             color: isDark ? AppColors.darkMuted : AppColors.muted,
-            height: 1.45,
+            height: 1.5,
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 32),
 
-        // 1. General Notification Permission Tile
-        _buildPermissionCheckTile(
-          title: 'الإشعارات العامة والتنبيهات',
-          subtitle: 'إشعار تذكيري قبل الحصص وتنبيهات الغياب اليومي',
-          icon: Icons.notifications_active_rounded,
-          isGranted: _notifGranted,
-          isDark: isDark,
+        // Airy layout without heavy card wrapping or neon glow
+        Center(
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF25D366).withValues(alpha: isDark ? 0.15 : 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.forum_rounded, size: 44, color: Color(0xFF25D366)),
+          ),
         ),
-        const SizedBox(height: 10),
-
-        // 2. Exact Alarm / المنبه الدقيق
-        _buildPermissionCheckTile(
-          title: 'صلاحية المنبه والتنبيهات الدقيقة ⏰',
-          subtitle: 'لضمان إطلاق المنبه في الموعد المحدد للحصة بدقة فائقة',
-          icon: Icons.alarm_on_rounded,
-          isGranted: _alarmGranted,
-          isDark: isDark,
+        const SizedBox(height: 16),
+        Center(
+          child: Text(
+            'جروب معلمي مصر الرسمي',
+            style: GoogleFonts.changa(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white : AppColors.ink,
+            ),
+          ),
         ),
-        const SizedBox(height: 10),
-
-        // 3. Contacts Permission Tile
-        _buildPermissionCheckTile(
-          title: 'جهات اتصال الطلاب وأولياء الأمور',
-          subtitle: 'استيراد أرقام الهواتف وإرسال رسائل الواتساب بنقرة واحدة',
-          icon: Icons.contacts_rounded,
-          isGranted: _contactsGranted,
-          isDark: isDark,
+        const SizedBox(height: 6),
+        Center(
+          child: Text(
+            'ملتقى المعلمين للتطوير والمتابعة المستمرة',
+            style: GoogleFonts.alexandria(
+              fontSize: 12.5,
+              color: isDark ? AppColors.darkMuted : AppColors.muted,
+            ),
+          ),
         ),
+        const SizedBox(height: 28),
 
-        const SizedBox(height: 18),
+        _buildCommunityBenefitRow(Icons.bolt_rounded, 'تحديثات وميزات حصرية للتطبيق أولاً بأول', isDark),
+        const SizedBox(height: 14),
+        _buildCommunityBenefitRow(Icons.support_agent_rounded, 'دعم فني واستفسارات مباشرة ومجانية للمدرسين', isDark),
+        const SizedBox(height: 14),
+        _buildCommunityBenefitRow(Icons.auto_stories_rounded, 'تبادل أفكار ونماذج امتحانات مفيدة', isDark),
+        const SizedBox(height: 32),
 
-        // Re-request / Grant Button
+        // Join WhatsApp Button - Clean, professional & solid
         AppScaleButton(
-          onTap: _requestAllPermissions,
+          onTap: _openWhatsAppCommunity,
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.symmetric(vertical: 14),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1F2E25) : const Color(0xFFDCFCE7),
+              color: const Color(0xFF25D366),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: primaryCol),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.verified_user_rounded, color: primaryCol, size: 18),
-                const SizedBox(width: 8),
+                const Icon(Icons.chat_bubble_rounded, color: Color(0xFF02120B), size: 20),
+                const SizedBox(width: 10),
                 Text(
-                  'إعادة طلب وتفعيل جميع الصلاحيات',
+                  'انضمام للجروب عبر واتساب',
                   style: GoogleFonts.changa(
-                    fontSize: 13.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.bold,
-                    color: primaryCol,
+                    color: const Color(0xFF02120B),
                   ),
                 ),
               ],
             ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPermissionCheckTile({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required bool isGranted,
-    required bool isDark,
-  }) {
-    final activeColor = isDark ? AppColors.darkPrimary : AppColors.primary;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: isGranted ? activeColor : (isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1))),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(
-              color: (isGranted ? activeColor : Colors.grey).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: isGranted ? activeColor : Colors.grey, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: GoogleFonts.changa(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.tajawal(
-                    fontSize: 11,
-                    color: isDark ? AppColors.darkMuted : AppColors.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: isGranted ? activeColor.withValues(alpha: 0.2) : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (isGranted) ...[
-                  Icon(Icons.check_rounded, color: activeColor, size: 16),
-                  const SizedBox(width: 4),
-                  Text(
-                    'مفعل',
-                    style: GoogleFonts.tajawal(fontSize: 10.5, fontWeight: FontWeight.bold, color: activeColor),
-                  ),
-                ] else ...[
-                  const Icon(Icons.circle_outlined, color: Colors.grey, size: 16),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // =============================================================
-  // STEP 7: Egypt Teachers WhatsApp Community (جروب معلمي مصر 🇪🇬)
-  // =============================================================
-  Widget _buildStep7EgyptCommunity(bool isDark) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        const SizedBox(height: 6),
-        Text(
-          'جروب معلمي مصر 🇪🇬',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.changa(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-            color: isDark ? const Color(0xFFF8FAFC) : AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'انضم لأكبر مجتمع تفاعلي يضم نخبة من معلمي ومدرسي مصر لتبادل المذكرات، التجارب، والدعم الفني المباشر.',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.tajawal(
-            fontSize: 13.5,
-            color: isDark ? AppColors.darkMuted : AppColors.muted,
-            height: 1.45,
-          ),
-        ),
-        const SizedBox(height: 20),
-
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkCard : Colors.white,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.4), width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF25D366).withValues(alpha: isDark ? 0.2 : 0.08),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF25D366).withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.forum_rounded, size: 48, color: Color(0xFF25D366)),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'جروب معلمي مصر الرسمي 🇪🇬',
-                    style: GoogleFonts.changa(fontSize: 16.5, fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'ملتقى المعلمين على واتساب للتطوير والمتابعة المستمرة',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.tajawal(fontSize: 12, color: isDark ? AppColors.darkMuted : AppColors.muted),
-              ),
-              const SizedBox(height: 16),
-              const Divider(height: 1),
-              const SizedBox(height: 14),
-
-              // Benefits
-              _buildCommunityBenefitRow(Icons.bolt_rounded, 'تحديثات وميزات حصرية للتطبيق أولاً بأول', isDark),
-              const SizedBox(height: 10),
-              _buildCommunityBenefitRow(Icons.support_agent_rounded, 'دعم فني واستفسارات مباشرة ومجانية للمدرسين', isDark),
-              const SizedBox(height: 10),
-              _buildCommunityBenefitRow(Icons.menu_book_rounded, 'تبادل الأفكار والنماذج لتطوير إدارة الحصص', isDark),
-
-              const SizedBox(height: 20),
-
-              // Join WhatsApp Button
-              AppScaleButton(
-                onTap: _openWhatsAppCommunity,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF25D366),
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF25D366).withValues(alpha: 0.35),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        'انضمام لجروب معلمي مصر الآن 🚀',
-                        style: GoogleFonts.changa(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
           ),
         ),
       ],
@@ -2334,7 +2207,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         Expanded(
           child: Text(
             label,
-            style: GoogleFonts.tajawal(
+            style: GoogleFonts.alexandria(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
               color: isDark ? AppColors.darkText : AppColors.ink,
@@ -2346,101 +2219,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   // =============================================================
-  // STEP 8: Features Showcase & Final Finish
+  // STEP 7: App Permissions (صلاحيات التطبيق 🛡️)
   // =============================================================
-  Widget _buildStep8FeaturesShowcase(bool isDark) {
-    Widget featureCard({
-      required IconData icon,
-      required String title,
-      required String badgeText,
-      required String desc,
-      required Color iconColor,
-      required Color badgeBg,
-      required Color badgeTextCol,
-    }) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.darkCard : Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: iconColor, size: 24),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        title,
-                        style: GoogleFonts.changa(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : AppColors.ink,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: badgeBg,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          badgeText,
-                          style: GoogleFonts.tajawal(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.bold,
-                            color: badgeTextCol,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    desc,
-                    style: GoogleFonts.tajawal(
-                      fontSize: 11.5,
-                      color: isDark ? AppColors.darkMuted : AppColors.muted,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+  Widget _buildStep7Permissions(bool isDark) {
+    final primaryCol = isDark ? AppColors.darkPrimary : AppColors.primary;
+    final grantedCount = _permissionItems.where((i) => i.isGranted).length;
+    final totalCount = _permissionItems.length;
+    final allGranted = grantedCount == totalCount;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 6),
         Text(
-          'أنت الآن جاهز للانطلاق! 🚀',
-          textAlign: TextAlign.center,
+          'صلاحيات التطبيق',
+          textAlign: TextAlign.right,
           style: GoogleFonts.changa(
             fontSize: 24,
             fontWeight: FontWeight.bold,
@@ -2449,9 +2242,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'مُساعِد المُعلِّم يضع بين يديك منظومة احترافية ذكية ومتكاملة لإدارة حصصك وطلابك بكل سهولة.',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.tajawal(
+          'امنح التطبيق الصلاحيات الأساسية لضمان عمل التنبيهات الدقيقة، حفظ البيانات، وسهولة التواصل مع أولياء الأمور.',
+          textAlign: TextAlign.right,
+          style: GoogleFonts.alexandria(
             fontSize: 13.5,
             color: isDark ? AppColors.darkMuted : AppColors.muted,
             height: 1.45,
@@ -2459,71 +2252,200 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 18),
 
-        // Feature 1: Attendance
-        featureCard(
-          icon: Icons.fact_check_rounded,
-          title: 'رصد الحضور الذكي والغياب',
-          badgeText: 'تحضير ذكي',
-          desc: 'سحب الكروت يميناً ويساراً، الرصد السريع بالشبكة، وإرسال إشعار غياب فوري لولي الأمر.',
-          iconColor: const Color(0xFF0D7377),
-          badgeBg: const Color(0xFF14B8A6).withValues(alpha: 0.15),
-          badgeTextCol: const Color(0xFF0D7377),
+        // Quick Grant All / Status Card
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkCard : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: allGranted
+                  ? const Color(0xFF16A34A).withValues(alpha: 0.4)
+                  : (isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (allGranted ? const Color(0xFF16A34A) : primaryCol).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  allGranted ? Icons.verified_rounded : Icons.security_rounded,
+                  size: 22,
+                  color: allGranted ? const Color(0xFF16A34A) : primaryCol,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      allGranted ? 'جميع الصلاحيات مفعلة بنجاح ✨' : 'تفعيل الصلاحيات المقترحة',
+                      style: GoogleFonts.changa(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : AppColors.ink,
+                      ),
+                    ),
+                    Text(
+                      '${ArabicNumbers.convert(grantedCount)} من أصل ${ArabicNumbers.convert(totalCount)} صلاحيات مفعلة',
+                      style: GoogleFonts.alexandria(
+                        fontSize: 11.5,
+                        color: isDark ? AppColors.darkMuted : AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!allGranted)
+                AppScaleButton(
+                  onTap: _requestingAllPermissions ? null : _requestAllPermissions,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: primaryCol,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: _requestingAllPermissions
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : Text(
+                            'تفعيل الكل',
+                            style: GoogleFonts.changa(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? AppColors.darkBg : Colors.white,
+                            ),
+                          ),
+                  ),
+                ),
+            ],
+          ),
         ),
 
-        // Feature 2: Finance
-        featureCard(
-          icon: Icons.account_balance_wallet_rounded,
-          title: 'الإدارة المالية والاشتراكات',
-          badgeText: 'دفع شهري وحصص',
-          desc: 'متابعة الاشتراكات الشهرية والحصص، نسب التحصيل، إعفاءات الحالات الخاصة، وخصومات الأخوة.',
-          iconColor: const Color(0xFFF59E0B),
-          badgeBg: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-          badgeTextCol: const Color(0xFFD97706),
-        ),
+        const SizedBox(height: 14),
 
-        // Feature 3: Exams & Honor Board
-        featureCard(
-          icon: Icons.emoji_events_rounded,
-          title: 'الامتحانات ولوحة الشرف',
-          badgeText: 'ترتيب الأوائل',
-          desc: 'رصد الدرجات، تحليل المستوى، ولوحة شرف تفاعلية لتكريم الطلاب المتميزين ونشرها.',
-          iconColor: const Color(0xFF8B5CF6),
-          badgeBg: const Color(0xFF8B5CF6).withValues(alpha: 0.15),
-          badgeTextCol: const Color(0xFF7C3AED),
-        ),
-
-        // Feature 4: Certificates
-        featureCard(
-          icon: Icons.military_tech_rounded,
-          title: 'مصمم ومحرر الشهادات',
-          badgeText: 'شهادات VIP',
-          desc: 'تعديل وتخصيص شهادات التقدير مباشرة بالنقر على النصوص ومشاركتها عبر الواتساب.',
-          iconColor: const Color(0xFF10B981),
-          badgeBg: const Color(0xFF10B981).withValues(alpha: 0.15),
-          badgeTextCol: const Color(0xFF059669),
-        ),
-
-        // Feature 5: WhatsApp Assistant
-        featureCard(
-          icon: Icons.chat_rounded,
-          title: 'مساعد الواتساب الفوري',
-          badgeText: 'إرسال بنقرة',
-          desc: 'قوالب رسائل ذكية قابلة للتعديل بالكامل للغياب، الدرجات، التذكير بالدفع، وإلغاء الحصص.',
-          iconColor: const Color(0xFF25D366),
-          badgeBg: const Color(0xFF25D366).withValues(alpha: 0.15),
-          badgeTextCol: const Color(0xFF16A34A),
-        ),
-
-        // Feature 6: Local & Privacy
-        featureCard(
-          icon: Icons.shield_rounded,
-          title: 'أمان وخصوصية محلية ١٠٠٪',
-          badgeText: 'Offline-First',
-          desc: 'بياناتك محفوظة بأمان على هاتفك فقط دون اتصال بالإنترنت مع حماية بالقفل والبصمة.',
-          iconColor: const Color(0xFF0284C7),
-          badgeBg: const Color(0xFF0284C7).withValues(alpha: 0.15),
-          badgeTextCol: const Color(0xFF0284C7),
-        ),
+        // List of Individual Permissions (Simple, clean, non-intrusive)
+        ..._permissionItems.map((item) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCard : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: item.isGranted
+                      ? const Color(0xFF16A34A).withValues(alpha: 0.3)
+                      : (isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: item.iconColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(item.icon, size: 20, color: item.iconColor),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          style: GoogleFonts.changa(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.description,
+                          style: GoogleFonts.alexandria(
+                            fontSize: 11,
+                            color: isDark ? AppColors.darkMuted : AppColors.muted,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (item.isChecking)
+                    const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else if (item.isGranted)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16A34A).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.check_rounded, size: 14, color: Color(0xFF16A34A)),
+                          const SizedBox(width: 4),
+                          Text(
+                            'مفعلة',
+                            style: GoogleFonts.alexandria(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: const Color(0xFF16A34A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    AppScaleButton(
+                      onTap: () => _requestSinglePermission(item),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        child: Text(
+                          'تفعيل',
+                          style: GoogleFonts.alexandria(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                            color: primaryCol,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        }),
       ],
     );
   }
@@ -2535,20 +2457,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final activeColor = isDark ? AppColors.darkPrimary : AppColors.primary;
     final isLastStep = _currentStep == _totalSteps;
     final isStep2Empty = _currentStep == 2 && _selectedSubjects.isEmpty;
+    final isStep5PinInvalid = _currentStep == 5 &&
+        _enableLock &&
+        (_pinController.text.trim().length < 4 ||
+            _confirmPinController.text.trim() != _pinController.text.trim());
+    final isNextDisabled = isStep2Empty || isStep5PinInvalid;
 
-    final buttonColor = isStep2Empty
-        ? (isDark ? const Color(0xFF24382D) : const Color(0xFFCBD5E1))
+    final buttonColor = isNextDisabled
+        ? (isDark ? AppColors.darkSecondaryContainer : const Color(0xFFE2D9C0))
         : activeColor;
-    final buttonTextColor = isStep2Empty
-        ? (isDark ? Colors.white38 : Colors.black38)
-        : (isDark ? Colors.black : Colors.white);
+    final buttonTextColor = isNextDisabled
+        ? (isDark ? AppColors.darkMuted : const Color(0x6002110C))
+        : (isDark ? AppColors.darkOnPrimary : Colors.white);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
+        color: isDark ? AppColors.darkCard : AppColors.lightCard,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border(top: BorderSide(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1))),
+        border: Border(top: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2556,23 +2483,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           // Step Counter Text
           Text(
             'الخطوة ${ArabicNumbers.convert(_currentStep)} من ${ArabicNumbers.convert(_totalSteps)}',
-            style: GoogleFonts.tajawal(
+            style: GoogleFonts.alexandria(
               fontSize: 13.5,
               fontWeight: FontWeight.bold,
-              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
+              color: isDark ? AppColors.darkMuted : AppColors.muted,
             ),
           ),
 
-          // Action Button: "التالي" or "بدء استخدام التطبيق 🚀"
+          // Action Button: "التالي" or "بدء استخدام التطبيق" (بدون سهم)
           AppScaleButton(
-            onTap: isStep2Empty ? null : _nextStep,
+            onTap: isNextDisabled ? null : _nextStep,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
               decoration: BoxDecoration(
                 color: buttonColor,
                 borderRadius: BorderRadius.circular(16),
-                boxShadow: isStep2Empty
+                boxShadow: isNextDisabled
                     ? null
                     : [
                         BoxShadow(
@@ -2582,26 +2509,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         ),
                       ],
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    isLastStep ? 'بدء استخدام التطبيق 🚀' : 'التالي',
-                    style: GoogleFonts.changa(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: buttonTextColor,
-                    ),
-                  ),
-                  if (!isLastStep) ...[
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.arrow_back_rounded, // Left arrow in RTL
-                      color: buttonTextColor,
-                      size: 18,
-                    ),
-                  ],
-                ],
+              child: Text(
+                isLastStep ? 'بدء استخدام التطبيق' : 'التالي',
+                style: GoogleFonts.changa(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: buttonTextColor,
+                ),
               ),
             ),
           ),

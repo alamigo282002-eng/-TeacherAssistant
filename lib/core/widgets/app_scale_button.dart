@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class AppScaleButton extends StatefulWidget {
   final Widget child;
@@ -6,6 +7,7 @@ class AppScaleButton extends StatefulWidget {
   final VoidCallback? onLongPress;
   final double scaleDown;
   final Duration duration;
+  final bool enableHaptics;
   final HitTestBehavior behavior;
 
   const AppScaleButton({
@@ -14,7 +16,8 @@ class AppScaleButton extends StatefulWidget {
     this.onTap,
     this.onLongPress,
     this.scaleDown = 0.96,
-    this.duration = const Duration(milliseconds: 100),
+    this.duration = const Duration(milliseconds: 110),
+    this.enableHaptics = true,
     this.behavior = HitTestBehavior.opaque,
   });
 
@@ -33,13 +36,15 @@ class _AppScaleButtonState extends State<AppScaleButton>
     _controller = AnimationController(
       vsync: this,
       duration: widget.duration,
+      reverseDuration: const Duration(milliseconds: 140),
     );
     _scaleAnimation = Tween<double>(
       begin: 1.0,
       end: widget.scaleDown,
     ).animate(CurvedAnimation(
       parent: _controller,
-      curve: Curves.easeInOut,
+      curve: Curves.easeInCubic,
+      reverseCurve: Curves.easeOutBack,
     ));
   }
 
@@ -67,6 +72,13 @@ class _AppScaleButtonState extends State<AppScaleButton>
     }
   }
 
+  void _onTap() {
+    if (widget.enableHaptics) {
+      HapticFeedback.lightImpact();
+    }
+    widget.onTap?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -74,7 +86,7 @@ class _AppScaleButtonState extends State<AppScaleButton>
       onTapDown: _onTapDown,
       onTapUp: _onTapUp,
       onTapCancel: _onTapCancel,
-      onTap: widget.onTap,
+      onTap: widget.onTap != null ? _onTap : null,
       onLongPress: widget.onLongPress,
       child: AnimatedBuilder(
         animation: _scaleAnimation,

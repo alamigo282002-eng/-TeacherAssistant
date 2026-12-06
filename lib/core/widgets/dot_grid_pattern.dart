@@ -34,7 +34,8 @@ class DotGridPatternPainter extends CustomPainter {
 
 class DotGridSurface extends StatelessWidget {
   final Widget child;
-  final Gradient gradient;
+  final Gradient? gradient;
+  final Color? color;
   final BorderRadius? borderRadius;
   final Color dotColor;
   final double spacing;
@@ -45,11 +46,8 @@ class DotGridSurface extends StatelessWidget {
   const DotGridSurface({
     super.key,
     required this.child,
-    this.gradient = const LinearGradient(
-      begin: Alignment.topRight,
-      end: Alignment.bottomLeft,
-      colors: [Color(0xFF022B22), Color(0xFF275D46)],
-    ),
+    this.gradient,
+    this.color,
     this.borderRadius,
     this.dotColor = const Color(0x1AFFFFFF),
     this.spacing = 15.0,
@@ -62,7 +60,8 @@ class DotGridSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        gradient: gradient,
+        color: color,
+        gradient: color == null ? gradient : null,
         borderRadius: borderRadius,
         boxShadow: boxShadow,
         border: border,

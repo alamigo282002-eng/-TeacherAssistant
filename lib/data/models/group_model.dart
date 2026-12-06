@@ -1,5 +1,9 @@
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import '../../core/constants/app_constants.dart';
+export '../../core/constants/app_constants.dart'
+    show GroupType, GroupTypeExt, GroupStatus, GroupStatusExt;
+import '../../core/theme/app_theme.dart';
 
 class GroupDay {
   final String day;
@@ -54,6 +58,7 @@ class GroupModel {
   final String name;
   final GroupType type;
   final String? subject; // Optional subject from settings.mySubjects
+  final String? notes; // ملاحظات خاصة وتعليمات للمجموعة
   final List<GroupDay> days;
   final String paymentMode; // 'monthly' | 'per_session'
   final double monthlyPrice;
@@ -69,6 +74,7 @@ class GroupModel {
     required this.name,
     required this.type,
     this.subject,
+    this.notes,
     required this.days,
     this.paymentMode = 'monthly',
     this.monthlyPrice = 0,
@@ -80,12 +86,18 @@ class GroupModel {
     required this.createdAt,
   });
 
+  /// لون المجموعة الموحد حسب هوية التطبيق الأساسية
+  Color get color => AppColors.primary;
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,
       'name': name,
       'type': type.label,
       'subject': (subject != null && subject!.isNotEmpty) ? subject! : 'عام',
+      'grade': '',
+      'color_value': null,
+      'notes': notes ?? '',
       'days': jsonEncode(days.map((d) => d.toMap()).toList()),
       'payment_mode': paymentMode,
       'monthly_price': monthlyPrice,
@@ -108,6 +120,7 @@ class GroupModel {
       name: map['name'] as String,
       type: GroupTypeExt.fromLabel(map['type'] as String),
       subject: map['subject'] as String?,
+      notes: map['notes'] as String? ?? '',
       days: daysList,
       paymentMode: map['payment_mode'] as String? ?? 'monthly',
       monthlyPrice: (map['monthly_price'] as num?)?.toDouble() ?? 0,
@@ -125,6 +138,7 @@ class GroupModel {
     String? name,
     GroupType? type,
     String? subject,
+    String? notes,
     List<GroupDay>? days,
     String? paymentMode,
     double? monthlyPrice,
@@ -140,6 +154,7 @@ class GroupModel {
       name: name ?? this.name,
       type: type ?? this.type,
       subject: subject ?? this.subject,
+      notes: notes ?? this.notes,
       days: days ?? this.days,
       paymentMode: paymentMode ?? this.paymentMode,
       monthlyPrice: monthlyPrice ?? this.monthlyPrice,
@@ -179,6 +194,14 @@ class GroupModel {
 
   /// Returns true if this group is per session
   bool get isPerSession => paymentMode == 'per_session';
+
+  /// Estimated monthly sessions derived from weekly schedule (fallback 8 when unscheduled)
+  int get estimatedMonthlySessions => days.isNotEmpty ? days.length * 4 : 8;
+
+  /// Effective per-session rate: uses [sessionPrice] when set, otherwise estimates from [monthlyPrice]
+  double get effectiveSessionRate => sessionPrice > 0
+      ? sessionPrice
+      : (monthlyPrice > 0 ? monthlyPrice / estimatedMonthlySessions : 0.0);
 
   /// Returns effective base price based on payment mode
   double get basePrice => isPerSession ? sessionPrice : monthlyPrice;

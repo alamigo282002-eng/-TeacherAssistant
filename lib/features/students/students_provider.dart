@@ -1,24 +1,29 @@
 import 'package:flutter/foundation.dart';
 import '../../data/models/attendance_model.dart';
 import '../../data/models/note_model.dart';
+import '../../data/models/payment_model.dart';
 import '../../data/models/student_model.dart';
 import '../../data/repositories/activity_log_repository.dart';
 import '../../data/repositories/attendance_repository.dart';
 import '../../data/repositories/exam_repository.dart';
 import '../../data/repositories/note_repository.dart';
+import '../../data/repositories/payment_repository.dart';
 import '../../data/repositories/student_repository.dart';
+import '../../core/utils/app_logger.dart';
 
 class StudentDetailData {
   final StudentModel student;
   final List<AttendanceModel> attendance;
   final List<Map<String, dynamic>> examHistory;
   final List<NoteModel> notes;
+  final List<PaymentModel> payments;
 
   const StudentDetailData({
     required this.student,
     this.attendance = const [],
     this.examHistory = const [],
     this.notes = const [],
+    this.payments = const [],
   });
 }
 
@@ -33,6 +38,7 @@ class StudentsProvider extends ChangeNotifier {
   final AttendanceRepository _attendanceRepo;
   final ExamRepository _examRepo;
   final NoteRepository _noteRepo;
+  final PaymentRepository _paymentRepo;
   final ActivityLogRepository _activityLogRepo;
 
   StudentsProvider({
@@ -40,11 +46,13 @@ class StudentsProvider extends ChangeNotifier {
     AttendanceRepository? attendanceRepo,
     ExamRepository? examRepo,
     NoteRepository? noteRepo,
+    PaymentRepository? paymentRepo,
     ActivityLogRepository? activityLogRepo,
   })  : _repo = repo ?? StudentRepository(),
         _attendanceRepo = attendanceRepo ?? AttendanceRepository(),
         _examRepo = examRepo ?? ExamRepository(),
         _noteRepo = noteRepo ?? NoteRepository(),
+        _paymentRepo = paymentRepo ?? PaymentRepository(),
         _activityLogRepo = activityLogRepo ?? ActivityLogRepository();
 
   List<StudentModel> _students = [];
@@ -56,15 +64,19 @@ class StudentsProvider extends ChangeNotifier {
 
   StudentDetailData? _selectedStudentDetail;
   bool _detailLoading = false;
+  String? _errorMessage;
+  int _archivedCount = 0;
 
   List<StudentModel> get students => _filtered;
   List<StudentModel> get allStudents => _students;
   bool get loading => _loading;
+  String? get errorMessage => _errorMessage;
   String get searchQuery => _searchQuery;
   String? get groupFilter => _groupFilter;
   String? get selectedGroupId => _groupFilter;
   StudentSortType get sortType => _sortType;
   int get totalStudentsCount => _students.length;
+  int get archivedCount => _archivedCount;
   StudentDetailData? get selectedStudentDetail => _selectedStudentDetail;
   bool get detailLoading => _detailLoading;
 
@@ -77,13 +89,20 @@ class StudentsProvider extends ChangeNotifier {
       notifyListeners();
     }
     try {
+      _errorMessage = null;
       if (_searchQuery.isNotEmpty) {
         _students = await _repo.search(_searchQuery);
       } else {
         _students = await _repo.getAll();
       }
       _applyFilterAndSort();
-    } catch (_) {
+      try {
+        final archived = await _repo.getArchived();
+        _archivedCount = archived.length;
+      } catch (_) {}
+    } catch (e, stack) {
+      _errorMessage = 'حدث خطأ أثناء تحميل بيانات الطلاب';
+      AppLogger.e('Failed to load students', tag: 'StudentsProvider', error: e, stackTrace: stack);
     } finally {
       _loading = false;
       notifyListeners();
@@ -147,7 +166,7 @@ class StudentsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'student_add',
-      title: 'إضافة طالب جديد 👨‍🎓',
+      title: 'إضافة طالب جديد',
       description: 'تمت إضافة الطالب "${student.name}" بنجاح',
       entityId: student.id,
       entityType: 'student',
@@ -167,7 +186,7 @@ class StudentsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'student_edit',
-      title: 'تعديل بيانات طالب ✏️',
+      title: 'تعديل بيانات طالب',
       description: 'تم تحديث بيانات الطالب "${student.name}"',
       entityId: student.id,
       entityType: 'student',
@@ -184,7 +203,7 @@ class StudentsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'student_delete',
-      title: 'حذف طالب 🗑️',
+      title: 'حذف طالب',
       description: 'تم نقل الطالب "$studentName" إلى سلة المحذوفات',
       entityId: id,
       entityType: 'student',
@@ -201,7 +220,7 @@ class StudentsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'student_delete',
-      title: 'حذف جماعي للطلاب 🗑️',
+      title: 'حذف جماعي للطلاب',
       description: 'تم نقل ${ids.length} طلاب إلى سلة المحذوفات',
       entityType: 'student',
     );
@@ -219,15 +238,18 @@ class StudentsProvider extends ChangeNotifier {
         final attendance = await _attendanceRepo.getByStudent(studentId);
         final examHistory = await _examRepo.getStudentExamHistory(studentId);
         final notes = await _noteRepo.getByTarget('student', studentId);
+        final payments = await _paymentRepo.getByStudent(studentId);
 
         _selectedStudentDetail = StudentDetailData(
           student: student,
           attendance: attendance,
           examHistory: examHistory,
           notes: notes,
+          payments: payments,
         );
       }
-    } catch (_) {
+    } catch (e, stack) {
+      AppLogger.e('Failed to load student detail for $studentId', tag: 'StudentsProvider', error: e, stackTrace: stack);
     } finally {
       _detailLoading = false;
       notifyListeners();
@@ -241,6 +263,61 @@ class StudentsProvider extends ChangeNotifier {
   Future<StudentModel?> getById(String id) => _repo.getById(id);
 
   Future<int> countActive() => _repo.countActive();
+
+  Future<void> transferStudentGroup(String studentId, String newGroupId) async {
+    await _repo.transferGroup(studentId, newGroupId);
+    final idx = _students.indexWhere((s) => s.id == studentId);
+    if (idx != -1) {
+      _students[idx] = _students[idx].copyWith(groupId: newGroupId);
+      _applyFilter();
+      notifyListeners();
+    }
+    if (_selectedStudentDetail != null && _selectedStudentDetail!.student.id == studentId) {
+      _selectedStudentDetail = StudentDetailData(
+        student: _selectedStudentDetail!.student.copyWith(groupId: newGroupId),
+        attendance: _selectedStudentDetail!.attendance,
+        examHistory: _selectedStudentDetail!.examHistory,
+        notes: _selectedStudentDetail!.notes,
+        payments: _selectedStudentDetail!.payments,
+      );
+      notifyListeners();
+    }
+  }
+
+  Future<void> archiveStudent(String studentId) async {
+    await _repo.archive(studentId);
+    _students.removeWhere((s) => s.id == studentId);
+    _applyFilter();
+    _archivedCount++;
+    notifyListeners();
+  }
+
+  Future<void> unarchiveStudent(String studentId) async {
+    await _repo.unarchive(studentId);
+    if (_archivedCount > 0) _archivedCount--;
+    await loadStudents(silent: true);
+  }
+
+  Future<void> archiveBulkStudents(List<String> ids) async {
+    for (final id in ids) {
+      await _repo.archive(id);
+      _students.removeWhere((s) => s.id == id);
+    }
+    _applyFilter();
+    _archivedCount += ids.length;
+    notifyListeners();
+
+    _activityLogRepo.log(
+      actionType: 'student_archive',
+      title: 'أرشفة جماعية للطلاب',
+      description: 'تم نقل ${ids.length} طلاب إلى الأرشيف',
+      entityType: 'student',
+    );
+  }
+
+  Future<List<StudentModel>> getArchivedStudents() {
+    return _repo.getArchived();
+  }
 
   Future<List<StudentModel>> getTopByPoints() => _repo.getTopByPoints();
 }

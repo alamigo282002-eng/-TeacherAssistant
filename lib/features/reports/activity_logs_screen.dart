@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/arabic_numbers.dart';
+import '../../core/widgets/app_toast.dart';
 import '../../data/models/activity_log_model.dart';
 import 'activity_log_provider.dart';
 
@@ -20,11 +21,11 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
 
   final List<Map<String, dynamic>> _categories = [
     {'id': 'all', 'label': 'الكل', 'icon': Icons.list_alt_rounded},
-    {'id': 'student', 'label': '👨‍🎓 الطلاب', 'icon': Icons.person_rounded},
-    {'id': 'attendance', 'label': '📋 الحضور والغياب', 'icon': Icons.fact_check_rounded},
-    {'id': 'group', 'label': '👥 المجموعات', 'icon': Icons.groups_rounded},
-    {'id': 'payment', 'label': '💰 الماليات', 'icon': Icons.account_balance_wallet_rounded},
-    {'id': 'exam', 'label': '📝 الاختبارات', 'icon': Icons.quiz_rounded},
+    {'id': 'student', 'label': 'الطلاب', 'icon': Icons.person_rounded},
+    {'id': 'attendance', 'label': 'الحضور والغياب', 'icon': Icons.fact_check_rounded},
+    {'id': 'group', 'label': 'المجموعات', 'icon': Icons.groups_rounded},
+    {'id': 'payment', 'label': 'الماليات', 'icon': Icons.account_balance_wallet_rounded},
+    {'id': 'exam', 'label': 'الاختبارات', 'icon': Icons.quiz_rounded},
   ];
 
   @override
@@ -47,43 +48,48 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+        backgroundColor: isDark ? AppColors.darkCard : AppColors.lightCard,
         title: Row(
           children: [
-            const Icon(Icons.delete_sweep_rounded, color: AppColors.red, size: 24),
+            Icon(Icons.delete_sweep_rounded, color: isDark ? AppColors.darkRed : AppColors.lightRed, size: 24),
             const SizedBox(width: 8),
-            Text('مسح سجل النشاطات', style: GoogleFonts.changa(fontWeight: FontWeight.bold, fontSize: 16)),
+            Text(
+              'مسح سجل النشاطات',
+              style: GoogleFonts.changa(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: isDark ? AppColors.darkText : AppColors.lightInk,
+              ),
+            ),
           ],
         ),
         content: Text(
           'هل أنت متأكد من مسح جميع السجلات التاريخية للعمليات؟ لا يمكن التراجع عن هذا الإجراء.',
-          style: GoogleFonts.tajawal(fontSize: 13, color: isDark ? AppColors.darkMuted : AppColors.muted),
+          style: GoogleFonts.alexandria(fontSize: 13, color: isDark ? AppColors.darkMuted : AppColors.lightMuted),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('إلغاء', style: GoogleFonts.tajawal()),
+            child: Text('إلغاء', style: GoogleFonts.alexandria(color: isDark ? AppColors.darkMuted : AppColors.lightMuted)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.red,
-              foregroundColor: Colors.white,
+              backgroundColor: isDark ? AppColors.darkRed : AppColors.lightRed,
+              foregroundColor: const Color(0xFFF3EBD6),
             ),
             onPressed: () async {
               final logProvider = context.read<ActivityLogProvider>();
-              final messenger = ScaffoldMessenger.of(context);
               Navigator.pop(ctx);
               await logProvider.clearAll();
               if (mounted) {
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text('✅ تم مسح السجلات بنجاح', style: GoogleFonts.tajawal(fontWeight: FontWeight.bold)),
-                    backgroundColor: AppColors.primary,
-                  ),
+                AppToast.showSuccess(
+                  this.context,
+                  'تم مسح السجلات بنجاح',
+                  belowAppBar: true,
                 );
               }
             },
-            child: Text('مسح الكل', style: GoogleFonts.tajawal(fontWeight: FontWeight.bold)),
+            child: Text('مسح الكل', style: GoogleFonts.alexandria(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -125,9 +131,10 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
     if (diff.inMinutes < 1) return 'الآن';
     if (diff.inMinutes < 60) return 'منذ ${ArabicNumbers.convert(diff.inMinutes)} دقيقة';
     if (diff.inHours < 24) return 'منذ ${ArabicNumbers.convert(diff.inHours)} ساعة';
-    if (diff.inDays == 1) return 'أمس ${DateFormat('hh:mm a', 'ar').format(dt)}';
+    if (diff.inDays == 1) return 'أمس ${ArabicNumbers.formatTime(dt)}';
     if (diff.inDays < 7) return 'منذ ${ArabicNumbers.convert(diff.inDays)} أيام';
-    return DateFormat('yyyy/MM/dd - hh:mm a', 'ar').format(dt);
+    final d = ArabicNumbers.convert(DateFormat('yyyy/MM/dd').format(dt));
+    return '$d - ${ArabicNumbers.formatTime(dt)}';
   }
 
   @override
@@ -139,7 +146,7 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text(
-          'سجل العمليات والنشاطات 📋',
+          'سجل العمليات والنشاطات',
           style: GoogleFonts.changa(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         actions: [
@@ -157,8 +164,8 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.darkCard : Colors.white,
-              border: Border(bottom: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.border)),
+              color: isDark ? AppColors.darkCard : AppColors.lightCard,
+              border: Border(bottom: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder)),
             ),
             child: Column(
               children: [
@@ -166,14 +173,14 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
                 TextField(
                   controller: _searchController,
                   onChanged: (v) => logP.setSearch(v),
-                  style: GoogleFonts.tajawal(fontSize: 13.5),
+                  style: GoogleFonts.alexandria(fontSize: 13.5, color: isDark ? AppColors.darkText : AppColors.lightInk),
                   decoration: InputDecoration(
                     hintText: 'بحث في السجلات (اسم الطالب، المجموعة، العملية)...',
-                    hintStyle: GoogleFonts.tajawal(fontSize: 12.5),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    hintStyle: GoogleFonts.alexandria(fontSize: 12.5, color: isDark ? AppColors.darkMuted : AppColors.lightMuted),
+                    prefixIcon: Icon(Icons.search_rounded, size: 20, color: isDark ? AppColors.darkMuted : AppColors.lightMuted),
                     suffixIcon: _searchController.text.isNotEmpty
                         ? IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            icon: Icon(Icons.clear_rounded, size: 18, color: isDark ? AppColors.darkMuted : AppColors.lightMuted),
                             onPressed: () {
                               _searchController.clear();
                               logP.setSearch('');
@@ -183,8 +190,9 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     filled: true,
-                    fillColor: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F9),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                    fillColor: isDark ? const Color(0xFF133224) : AppColors.lightBg,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder)),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -199,7 +207,7 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
                     itemBuilder: (ctx, idx) {
                       final cat = _categories[idx];
                       final isSelected = logP.selectedCategory == cat['id'];
-                      final primaryCol = isDark ? AppColors.darkPrimary : AppColors.primary;
+                      final primaryCol = isDark ? const Color(0xFF2F6B4D) : AppColors.primary;
 
                       return GestureDetector(
                         onTap: () => logP.setCategory(cat['id'] as String),
@@ -209,23 +217,23 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
                           decoration: BoxDecoration(
                             color: isSelected
                                 ? primaryCol
-                                : (isDark ? AppColors.darkSurface : const Color(0xFFF1F5F9)),
+                                : (isDark ? const Color(0xFF133224) : AppColors.lightBg),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: isSelected
                                   ? primaryCol
-                                  : (isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0)),
+                                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
                             ),
                           ),
                           child: Center(
                             child: Text(
                               cat['label'] as String,
-                              style: GoogleFonts.tajawal(
+                              style: GoogleFonts.alexandria(
                                 fontSize: 12,
                                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                                 color: isSelected
-                                    ? (isDark ? AppColors.darkBg : Colors.white)
-                                    : (isDark ? Colors.white70 : AppColors.ink),
+                                    ? (isDark ? AppColors.darkOnPrimary : const Color(0xFFF3EBD6))
+                                    : (isDark ? AppColors.darkMuted : AppColors.lightInk),
                               ),
                             ),
                           ),
@@ -270,7 +278,7 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
           children: [
             CircleAvatar(
               radius: 36,
-              backgroundColor: (isDark ? AppColors.darkPrimary : AppColors.primary).withValues(alpha: 0.12),
+              backgroundColor: isDark ? const Color(0xFF133224) : AppColors.lightCard,
               child: Icon(
                 Icons.history_rounded,
                 size: 38,
@@ -280,13 +288,13 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
             const SizedBox(height: 14),
             Text(
               'لا توجد سجلات حالياً',
-              style: GoogleFonts.changa(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? Colors.white : AppColors.ink),
+              style: GoogleFonts.changa(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? AppColors.darkText : AppColors.lightInk),
             ),
             const SizedBox(height: 6),
             Text(
               'سيتم تسجيل وتوثيق أي عملية تجريها في التطبيق (إضافة طلاب، رصد حضور، إنشاء مجموعات، ماليات) تلقائياً هنا.',
               textAlign: TextAlign.center,
-              style: GoogleFonts.tajawal(fontSize: 12.5, color: isDark ? AppColors.darkMuted : AppColors.muted, height: 1.4),
+              style: GoogleFonts.alexandria(fontSize: 12.5, color: isDark ? AppColors.darkMuted : AppColors.lightMuted, height: 1.4),
             ),
           ],
         ),
@@ -302,9 +310,9 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
+        color: isDark ? AppColors.darkCard : AppColors.lightCard,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0)),
+        border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
@@ -319,7 +327,7 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.14),
+              color: isDark ? const Color(0xFF133224) : color.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(icon, color: color, size: 22),
@@ -338,15 +346,15 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
                         style: GoogleFonts.changa(
                           fontSize: 13.5,
                           fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : AppColors.ink,
+                          color: isDark ? AppColors.darkText : AppColors.lightInk,
                         ),
                       ),
                     ),
                     Text(
                       _formatRelativeTime(log.createdAt),
-                      style: GoogleFonts.tajawal(
+                      style: GoogleFonts.alexandria(
                         fontSize: 11,
-                        color: isDark ? AppColors.darkMuted : const Color(0xFF64748B),
+                        color: isDark ? AppColors.darkMuted : AppColors.lightMuted,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -355,9 +363,9 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
                 const SizedBox(height: 4),
                 Text(
                   log.description,
-                  style: GoogleFonts.tajawal(
+                  style: GoogleFonts.alexandria(
                     fontSize: 12,
-                    color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+                    color: isDark ? AppColors.darkMuted : AppColors.lightInk.withValues(alpha: 0.85),
                     height: 1.35,
                   ),
                 ),

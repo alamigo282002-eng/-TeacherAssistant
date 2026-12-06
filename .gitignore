@@ -12,11 +12,12 @@
 .swiftpm/
 migrate_working_dir/
 
-# IntelliJ related
+# IntelliJ / IDE related
 *.iml
 *.ipr
 *.iws
 .idea/
+.kiro/
 
 # The .vscode folder contains launch configuration and tasks you configure in
 # VS Code which you may wish to be included in version control, so this line
@@ -44,6 +45,29 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Root APKs (keep only docs/TeacherAssistant.apk)
-/*.apk
-!docs/TeacherAssistant.apk
+# APKs, AABs & Signing Secrets
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+android/key.properties
+android/local.properties
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+
+# Cloudflare Wrangler
+.wrangler/
+.dev.vars
+
+# Build-time Secrets (--dart-define-from-file)
+secrets.json
+dart_defines.json
+*.secret.json
+
+# PDF build temp (roadmap) & Python caches
+docs/.pdfbuild/
+docs/pdf_build/page.html
+docs/pdf_build/preview/
+Python/_cache/
+.tmp/

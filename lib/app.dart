@@ -1,34 +1,65 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
-import 'core/services/in_app_notification_manager.dart';
-import 'core/services/live_session_foreground_service.dart';
-import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'data/repositories/activity_log_repository.dart';
 import 'data/repositories/attendance_repository.dart';
 import 'data/repositories/exam_repository.dart';
+import 'data/repositories/expense_repository.dart';
 import 'data/repositories/group_repository.dart';
-import 'data/repositories/news_repository.dart';
 import 'data/repositories/note_repository.dart';
 import 'data/repositories/payment_repository.dart';
 import 'data/repositories/student_repository.dart';
+import 'data/repositories/trash_repository.dart';
 import 'features/attendance/attendance_provider.dart';
 import 'features/auth/lock_provider.dart';
 import 'features/exams/exams_provider.dart';
 import 'features/finance/finance_provider.dart';
 import 'features/groups/groups_provider.dart';
 import 'features/home/home_provider.dart';
-import 'features/news/news_provider.dart';
 import 'features/notes/notes_provider.dart';
 import 'features/reports/activity_log_provider.dart';
-import 'features/reports/alerts_provider.dart';
 import 'features/reports/reports_provider.dart';
 import 'features/settings/settings_provider.dart';
 import 'features/splash/splash_screen.dart';
 import 'features/students/students_provider.dart';
 
-class TeacherAssistantApp extends StatelessWidget {
+import 'data/database/database_helper.dart';
+import 'core/services/background_optimization_service.dart';
+import 'data/repositories/pdf_exam_repository.dart';
+import 'features/pdf_exam/pdf_exams_provider.dart';
+
+class TeacherAssistantApp extends StatefulWidget {
+  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
   const TeacherAssistantApp({super.key});
+
+  @override
+  State<TeacherAssistantApp> createState() => _TeacherAssistantAppState();
+}
+
+class _TeacherAssistantAppState extends State<TeacherAssistantApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      // حفظ كافة البيانات على القرص فوراً عند انتقال التطبيق للخلفية
+      DatabaseHelper().checkpoint();
+      BackgroundOptimizationService.updateWidget();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,17 +68,16 @@ class TeacherAssistantApp extends StatelessWidget {
         // -------------------------------------------------------------
         // 1. DATA LAYER (REPOSITORIES & SERVICES INJECTION)
         // -------------------------------------------------------------
+        Provider(create: (_) => TrashRepository()),
         Provider(create: (_) => StudentRepository()),
         Provider(create: (_) => GroupRepository()),
         Provider(create: (_) => NoteRepository()),
         Provider(create: (_) => ExamRepository()),
         Provider(create: (_) => AttendanceRepository()),
         Provider(create: (_) => PaymentRepository()),
-        Provider(create: (_) => NotificationService()),
-        Provider(create: (_) => LiveSessionForegroundService()),
-        ChangeNotifierProvider(create: (_) => InAppNotificationManager()),
+        Provider(create: (_) => ExpenseRepository()),
         Provider(create: (_) => ActivityLogRepository()),
-        Provider(create: (_) => NewsRepository()),
+        Provider(create: (_) => PdfExamRepository()),
 
         // -------------------------------------------------------------
         // 2. PRESENTATION / STATE MANAGEMENT LAYER (DEPENDENCY INJECTION)
@@ -55,21 +85,9 @@ class TeacherAssistantApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => SettingsProvider()..init()),
         ChangeNotifierProvider(create: (_) => LockProvider()..loadSettings()),
         ChangeNotifierProvider(
-          create: (ctx) => NewsProvider(
-            repo: ctx.read<NewsRepository>(),
-          )..loadNews(),
-        ),
-        ChangeNotifierProvider(
           create: (ctx) => ActivityLogProvider(
             repo: ctx.read<ActivityLogRepository>(),
           )..loadLogs(),
-        ),
-        ChangeNotifierProvider(
-          create: (ctx) => AlertsProvider(
-            notifService: ctx.read<NotificationService>(),
-            groupRepo: ctx.read<GroupRepository>(),
-            noteRepo: ctx.read<NoteRepository>(),
-          ),
         ),
         ChangeNotifierProvider(
           create: (ctx) => GroupsProvider(
@@ -110,12 +128,12 @@ class TeacherAssistantApp extends StatelessWidget {
             paymentRepo: ctx.read<PaymentRepository>(),
             groupRepo: ctx.read<GroupRepository>(),
             studentRepo: ctx.read<StudentRepository>(),
+            expenseRepo: ctx.read<ExpenseRepository>(),
           ),
         ),
         ChangeNotifierProvider(
           create: (ctx) => NotesProvider(
             noteRepo: ctx.read<NoteRepository>(),
-            notificationService: ctx.read<NotificationService>(),
           ),
         ),
         ChangeNotifierProvider(
@@ -125,28 +143,62 @@ class TeacherAssistantApp extends StatelessWidget {
             examRepo: ctx.read<ExamRepository>(),
           ),
         ),
+        ChangeNotifierProvider(
+          create: (ctx) => PdfExamsProvider(
+            repo: ctx.read<PdfExamRepository>(),
+          )..load(),
+        ),
       ],
       child: Consumer<SettingsProvider>(
         builder: (context, settings, _) {
           if (!settings.initialized) {
             return MaterialApp(
+              navigatorKey: TeacherAssistantApp.navigatorKey,
               home: const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               ),
               debugShowCheckedModeBanner: false,
             );
           }
+
+          final platformBrightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+          final activeTheme = AppTheme.getTheme(
+            settings.appThemeModeEnum,
+            isBold: settings.boldFont,
+            fontFamily: settings.fontFamily,
+            platformBrightness: platformBrightness,
+            customPrimary: settings.customPrimaryColor,
+            customSecondary: settings.customSecondaryColor,
+            customAccent: settings.customAccentColor,
+            preset: settings.themePreset,
+          );
+          final isDark = activeTheme.brightness == Brightness.dark;
+
+          // Update System Navigation Bar & Status Bar dynamically to match active theme background
+          SystemChrome.setSystemUIOverlayStyle(
+            SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+              systemNavigationBarColor: activeTheme.scaffoldBackgroundColor,
+              systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+              systemNavigationBarDividerColor: Colors.transparent,
+            ),
+          );
+
           return MaterialApp(
+            navigatorKey: TeacherAssistantApp.navigatorKey,
             title: 'مُساعِد المُعلِّم',
             debugShowCheckedModeBanner: false,
-            theme: settings.examMode
-                ? AppTheme.examTheme(isBold: settings.boldFont)
-                : AppTheme.lightTheme(isBold: settings.boldFont),
-            darkTheme: settings.examMode
-                ? AppTheme.examTheme(isBold: settings.boldFont)
-                : AppTheme.darkTheme(isBold: settings.boldFont),
-            themeMode: (settings.darkMode || settings.examMode) ? ThemeMode.dark : ThemeMode.light,
+            theme: activeTheme,
+            themeAnimationDuration: const Duration(milliseconds: 320),
+            themeAnimationCurve: Curves.easeInOutCubic,
             locale: const Locale('ar', 'EG'),
+            supportedLocales: const [
+              Locale('ar', 'EG'),
+              Locale('ar'),
+              Locale('en'),
+            ],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
             builder: (context, child) {
               // Safe font scaling: user preferred multiplier clamped within safe range
               final effectiveScale = (settings.fontScale).clamp(0.8, 1.25);

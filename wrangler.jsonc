@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tutorly-api",
+  "main": "cloudflare_worker_quiz.js",
+  "compatibility_date": "2026-10-11",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "exams_db",
+      "database_id": "26555922-d10f-470c-b64f-ae85e84ae688"
+    }
+  ]
+}

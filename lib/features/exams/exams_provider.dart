@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 import '../../data/models/exam_model.dart';
 import '../../data/models/student_model.dart';
 import '../../data/repositories/activity_log_repository.dart';
@@ -60,15 +61,18 @@ class ExamsProvider extends ChangeNotifier {
 
   final Map<String, List<ExamWithResults>> _examsByGroup = {};
   bool _loading = false;
+  String? _errorMessage;
 
   Map<String, List<ExamWithResults>> get examsByGroup => _examsByGroup;
   bool get loading => _loading;
+  String? get errorMessage => _errorMessage;
 
   List<ExamWithResults> getForGroup(String groupId) =>
       _examsByGroup[groupId] ?? [];
 
   Future<void> loadForGroup(String groupId) async {
     _loading = true;
+    _errorMessage = null;
     notifyListeners();
     try {
       final exams = await _examRepo.getByGroup(groupId);
@@ -85,7 +89,8 @@ class ExamsProvider extends ChangeNotifier {
       }
 
       _examsByGroup[groupId] = withResults;
-    } catch (_) {
+    } catch (e) {
+      _errorMessage = e.toString();
     } finally {
       _loading = false;
       notifyListeners();
@@ -98,7 +103,7 @@ class ExamsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'exam_add',
-      title: 'إنشاء اختبار جديد 📝',
+      title: 'إنشاء اختبار جديد',
       description: 'تم إنشاء اختبار "${exam.name}" من ${exam.totalMarks.toInt()} درجة',
       entityId: exam.id,
       entityType: 'exam',
@@ -111,10 +116,11 @@ class ExamsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'exam_edit',
-      title: 'تعديل اختبار ✏️',
+      title: 'تعديل اختبار',
       description: 'تم تحديث بيانات اختبار "${exam.name}"',
       entityId: exam.id,
       entityType: 'exam',
+      replaceExisting: true,
     );
   }
 
@@ -124,7 +130,7 @@ class ExamsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'exam_delete',
-      title: 'حذف اختبار 🗑️',
+      title: 'حذف اختبار',
       description: 'تم حذف الاختبار نهائياً',
       entityId: examId,
       entityType: 'exam',
@@ -138,13 +144,96 @@ class ExamsProvider extends ChangeNotifier {
 
     _activityLogRepo.log(
       actionType: 'exam_marks',
-      title: 'رصد درجات الاختبار 📊',
+      title: 'رصد درجات الاختبار',
       description: 'تم رصد وتحديث درجات ${results.length} طالب للاختبار',
       entityId: examId,
       entityType: 'exam',
+      replaceExisting: true,
     );
   }
 
   Future<List<Map<String, dynamic>>> getStudentExamHistory(String studentId) =>
       _examRepo.getStudentExamHistory(studentId);
+
+  final Uuid _uuid = const Uuid();
+  List<Map<String, dynamic>> _studentExamHistory = [];
+  bool _loadingStudentHistory = false;
+
+  List<Map<String, dynamic>> get studentExamHistory => _studentExamHistory;
+  bool get loadingStudentHistory => _loadingStudentHistory;
+
+  Future<void> loadStudentExamHistory(String studentId) async {
+    _loadingStudentHistory = true;
+    notifyListeners();
+    try {
+      _studentExamHistory = await _examRepo.getStudentExamHistory(studentId);
+    } catch (_) {
+      _studentExamHistory = [];
+    } finally {
+      _loadingStudentHistory = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> addStudentExam({
+    required String studentId,
+    required String groupId,
+    required String examName,
+    required double marks,
+    required double totalMarks,
+    required DateTime date,
+  }) async {
+    final examId = _uuid.v4();
+    final exam = ExamModel(
+      id: examId,
+      groupId: groupId,
+      name: examName,
+      totalMarks: totalMarks,
+      date: date,
+    );
+    await _examRepo.insert(exam);
+    await _examRepo.saveResults(examId, [
+      ExamResult(
+        id: _uuid.v4(),
+        examId: examId,
+        studentId: studentId,
+        marks: marks,
+      ),
+    ]);
+
+    // Award 0.5 points per mark
+    final awardedPoints = (marks * 0.5).round();
+    if (awardedPoints > 0) {
+      await _studentRepo.addPoints(studentId, awardedPoints);
+    }
+
+    await loadForGroup(groupId);
+    await loadStudentExamHistory(studentId);
+
+    _activityLogRepo.log(
+      actionType: 'student_exam_add',
+      title: 'رصد اختبار فردي للطالب',
+      description: 'تم تسجيل اختبار "$examName" للطالب بدرجة $marks من $totalMarks',
+      entityId: examId,
+      entityType: 'exam',
+    );
+  }
+
+  Future<void> deleteStudentExam({
+    required String examId,
+    required String studentId,
+    required String groupId,
+  }) async {
+    await _examRepo.delete(examId);
+    await loadForGroup(groupId);
+    await loadStudentExamHistory(studentId);
+
+    _activityLogRepo.log(
+      actionType: 'exam_delete',
+      title: 'حذف اختبار',
+      description: 'تم حذف الاختبار الفردي للطالب',
+      entityId: examId,
+      entityType: 'exam',
+    );
+  }
 }

@@ -1,0 +1,50 @@
+# Build & generated
+build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+**/*.g.dart
+**/*.freezed.dart
+**/*.mocks.dart
+.gradle/
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/key.properties
+*.jks
+*.keystore
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Dependencies
+.pub-cache/
+.pub/
+node_modules/
+
+# Large binaries & release artifacts
+*.apk
+*.aab
+*.ipa
+*.zip
+assets/fonts/
+assets/images/
+scratch/
+
+# Local data / secrets
+*.db
+*.sqlite
+*.sqlite3
+google-services.json
+GoogleService-Info.plist
+.env
+.env.*
+
+# Logs
+*.log
+scratch_test_output.txt
