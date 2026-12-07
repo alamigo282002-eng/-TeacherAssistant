@@ -13,6 +13,8 @@ import '../certificates/certificates_screen.dart';
 import '../exams/exams_screen.dart';
 import '../finance/finance_screen.dart';
 import '../notes/notes_screen.dart';
+import '../settings/backup_screen.dart';
+import '../settings/cloud_backup_provider.dart';
 import '../settings/settings_screen.dart';
 import '../students/student_detail_screen.dart';
 import 'activity_logs_screen.dart';
@@ -74,10 +76,19 @@ class _ReportsScreenState extends State<ReportsScreen>
     context.read<ReportsProvider>().loadReportsData(silent: true);
   }
 
+  T? _maybeWatch<T>(BuildContext context) {
+    try {
+      return Provider.of<T>(context, listen: true);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cloud = _maybeWatch<CloudBackupProvider>(context);
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -236,6 +247,22 @@ class _ReportsScreenState extends State<ReportsScreen>
               isDark: isDark,
               children: [
                 _SectionTile(
+                  title: cloud != null && cloud.isSignedIn
+                      ? 'النسخ السحابي (${cloud.account!.email})'
+                      : 'تسجيل الدخول والنسخ السحابي',
+                  subtitle: cloud != null && cloud.isSignedIn
+                      ? 'حساب Google متصل · حفظ واستعادة مشفّرة'
+                      : 'ربط حساب Google Drive لحفظ واستعادة بياناتك',
+                  icon: cloud != null && cloud.isSignedIn
+                      ? Icons.cloud_done_rounded
+                      : Icons.cloud_sync_rounded,
+                  sectionColor:
+                      isDark ? AppColors.darkPrimary : AppColors.primary,
+                  onTap: () => _navigateAndRefresh(const BackupScreen()),
+                  isDark: isDark,
+                ),
+                _buildTileDivider(isDark),
+                _SectionTile(
                   title: 'سجل النشاطات والعمليات',
                   subtitle: 'سجل زمني لعمليات وتعديلات التطبيق',
                   icon: Icons.history_edu_rounded,
@@ -250,7 +277,7 @@ class _ReportsScreenState extends State<ReportsScreen>
                 _buildTileDivider(isDark),
                 _SectionTile(
                   title: 'الإعدادات العامة',
-                  subtitle: 'المظهر، الأمان، والإشعارات',
+                  subtitle: 'المظهر، الأمان، وقوالب التواصل',
                   icon: Icons.settings_rounded,
                   sectionColor: isDark
                       ? const Color(0xFF94A3B8)

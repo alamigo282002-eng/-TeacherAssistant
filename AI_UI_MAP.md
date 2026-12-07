@@ -95,7 +95,7 @@ FinanceProvider|lib/features/finance/finance_provider.dart|state:transactions:Li
 NotesProvider|lib/features/notes/notes_provider.dart|state:notes:List<NoteModel>,generalNotes:List<NoteModel>,pinnedNotes:List<NoteModel>,loading:bool,errorMessage:String?|methods:loadNotes()->Future<void>,addNote(NoteModel)->Future<void>,updateNote(NoteModel)->Future<void>,deleteNote(String)->Future<void>,togglePin(String)->Future<void>|reg:MultiProvider, lib/app.dart
 ReportsProvider|lib/features/reports/reports_provider.dart|state:loading:bool,errorMessage:String?|methods:getGroupMonthlyAttendanceReport(String,int,int)->Future<Map<String,dynamic>>,getStudentAttendanceReport(String,DateTime,DateTime)->Future<Map<String,dynamic>>,getExamPerformanceReport(String)->Future<Map<String,dynamic>>,resetAllPoints()->Future<bool>|reg:MultiProvider, lib/app.dart
 PdfExamsProvider|lib/features/pdf_exam/pdf_exams_provider.dart|state:exams:List<PdfExamModel>,loading:bool,errorMessage:String?|methods:load()->Future<void>,add(PdfExamModel)->Future<void>,update(PdfExamModel)->Future<void>,delete(String)->Future<void>|reg:MultiProvider, lib/app.dart
-CloudBackupProvider|lib/features/settings/cloud_backup_provider.dart|state:account:GoogleAccountSession?,cloudFiles:List<CloudBackupFile>,lastCloudBackupAt:DateTime?,initialized:bool,isSignedIn:bool,loadingAccount:bool,loadingFiles:bool,busyUpload:bool,busyRestore:bool,activeRestoreFileId:String?,deletingFileId:String?,isBusy:bool,errorMessage:String?|methods:initialize()->Future<void>,signIn()->Future<bool>,refreshBackups({bool promptIfNecessary,bool silent})->Future<void>,uploadBackup({required String password,int kdfIterations})->Future<CloudBackupUploadResult?>,downloadBackupBytes(String)->Future<Uint8List?>,deleteBackup(String)->Future<bool>,signOut()->Future<void>,disconnectAccount()->Future<void>,clearError()->void|reg:MultiProvider, lib/app.dart
+CloudBackupProvider|lib/features/settings/cloud_backup_provider.dart|state:account:GoogleAccountSession?,cloudFiles:List<CloudBackupFile>,lastCloudBackupAt:DateTime?,initialized:bool,cloudPromptDismissed:bool,isSignedIn:bool,loadingAccount:bool,loadingFiles:bool,busyUpload:bool,busyRestore:bool,activeRestoreFileId:String?,deletingFileId:String?,isBusy:bool,errorMessage:String?|methods:initialize()->Future<void>,signIn()->Future<bool>,refreshBackups({bool promptIfNecessary,bool silent})->Future<void>,uploadBackup({required String password,int kdfIterations})->Future<CloudBackupUploadResult?>,downloadBackupBytes(String)->Future<Uint8List?>,deleteBackup(String)->Future<bool>,signOut()->Future<void>,disconnectAccount()->Future<void>,dismissCloudPrompt()->Future<void>,clearError()->void|reg:MultiProvider, lib/app.dart
 
 @ROUTES
 nav|imperative Navigator.push (no route table)
@@ -296,8 +296,8 @@ nav|imperative Navigator.push (no route table)
   E: AppErrorState(<dyn:expr>)[cond:provider.errorMessage != null] | EmptyState("لسه معندكش مجموعات")[cond:totalGroupsCount == 0] | EmptyState("مفيش نتائج مطابقة")[cond:combinedGroups.isEmpty]
 ## lib/features/home/
 [HomeScreen] lib/features/home/home_screen.dart
-  P: HomeProvider, SettingsProvider
-  W: Scaffold > RefreshIndicator(loadData) > SingleChildScrollView > HomeHeaderSection(HomeLiveClockWidget + HomeStatsRow[clear zero ٠]) + QuickNoteStrip("اكتب ملاحظة للنهاردة..." + LTR-directed RTL chevron) + [cond:provider.todaysGroups.isEmpty] EmptyState("يومك فاضي النهاردة") + HomeActiveSessionsSection(pre-attendance "تسجيل الحضور" / post-attendance "تم التحضير ✓" or "تم التحضير · X غائبين", "مراسلة الغائبين (X)", "تعديل الحضور") + HomeTodayGroupsSection(chronological sort, concise fit-checked metadata, "فاضل X للحضور" / "كل الحصص اتحضرت ✓" badge, LTR-directed RTL chevron)
+  P: HomeProvider, SettingsProvider, CloudBackupProvider
+  W: Scaffold > RefreshIndicator(loadData) > SingleChildScrollView > HomeHeaderSection(HomeLiveClockWidget + HomeStatsRow[clear zero ٠]) + QuickNoteStrip("اكتب ملاحظة للنهاردة..." + LTR-directed RTL chevron) + [cond:provider.todaysGroups.isEmpty] EmptyState("يومك فاضي النهاردة") + HomeActiveSessionsSection(pre-attendance "تسجيل الحضور" / post-attendance "تم التحضير ✓" or "تم التحضير · X غائبين", "مراسلة الغائبين (X)", "تعديل الحضور") + HomeTodayGroupsSection(chronological sort, concise fit-checked metadata, "فاضل X للحضور" / "كل الحصص اتحضرت ✓" badge, LTR-directed RTL chevron) + [cond:cloud != null && cloud.initialized && !cloud.isSignedIn && !cloud.cloudPromptDismissed && hasData] CloudReminderCard("احمِ بياناتك بنسخة سحابية مجانية" + "تسجيل الدخول وربط Drive")
   A: "اكتب ملاحظة للنهاردة..."|tap -> sheet:HomeQuickNoteSheet
   A: "كل الطلاب"|tap -> tab:StudentsScreen
   A: "الغياب النهاردة"|tap -> sheet:AbsenteesBottomSheet
@@ -309,6 +309,8 @@ nav|imperative Navigator.push (no route table)
   A: "رابط واتساب"|tap -> call:GroupWhatsAppHelper.openOrAddWhatsAppGroup
   A: "إلغاء الحصة"|tap -> push:CancelSessionScreen
   A: "عرض جدول الأسبوع"|tap -> tab:ScheduleScreen
+  A: "تسجيل الدخول وربط Drive"|tap -> push:BackupScreen
+  A: "إخفاء التنبيه"|tap -> act:CloudBackupProvider.dismissCloudPrompt()
   A: <dyn:expr>|tap -> push:GroupProfileScreen
   A: <dyn:expr>|refresh -> act:HomeProvider.loadData()
   E: AppErrorState(<dyn:expr>,retry->HomeProvider.loadData())[cond:provider.errorMessage != null] | EmptyState("يومك فاضي النهاردة")[cond:provider.todaysGroups.isEmpty]
@@ -335,10 +337,12 @@ nav|imperative Navigator.push (no route table)
   A: "بدء استخدام التطبيق"|tap -> replace:MainShell
   E: -
 [OnboardingScreen] lib/features/onboarding/onboarding_screen.dart
-  P: SettingsProvider, LockProvider
-  W: Scaffold > OnboardingPatternBackground > PageView > (<dyn:expr>) + (<dyn:expr>) + (<dyn:expr>) + ("تفعيل قفل التطبيق")
-  A: "تخطي"|tap -> replace:AppSetupScreen
-  A: "ابدأ الآن"|tap -> replace:AppSetupScreen
+  P: SettingsProvider, LockProvider, CloudBackupProvider
+  W: Scaffold > OnboardingPatternBackground > Step1("أهلاً بك في Tutorly" + CloudCard("تسجيل الدخول بحساب Google (اختياري)")) + Step2..Step4 + Step5("تفعيل قفل التطبيق" + CloudCard("النسخ السحابي بحساب Google (اختياري)")) + Step6..Step7
+  A: "تسجيل الدخول"|tap -> act:CloudBackupProvider.signIn()
+  A: "استعادة نسخة سابقة"|tap -> push:BackupScreen -> [cond:settings.onboardingDone] replace:MainShell
+  A: "تسجيل الدخول بحساب Google"|tap -> act:CloudBackupProvider.signIn()
+  A: "التالي" / "بدء استخدام التطبيق"|tap -> step/replace:MainShell
   E: -
 ## lib/features/online_quiz/
 [CreateOnlineQuizScreen] lib/features/online_quiz/screens/create_online_quiz_screen.dart
@@ -416,7 +420,7 @@ nav|imperative Navigator.push (no route table)
   A: FilterChip|tap -> setState(_filter)
   E: Center("لا يوجد طلاب مطابقين للبحث أو الفلتر")[cond:filteredStudents.isEmpty]
 [ReportsScreen] lib/features/reports/reports_screen.dart
-  P: ReportsProvider
+  P: ReportsProvider, CloudBackupProvider
   W: Scaffold
     appBar: -
     body: SafeArea > ListView(padding: 16,14,16,100) > _buildHeader("التقارير والخدمات" + "كل أدواتك وتقاريرك في مكان واحد") + 4x _SectionGroup<_SectionTile>
@@ -428,6 +432,7 @@ nav|imperative Navigator.push (no route table)
   A: "دفتر الملاحظات"|tap -> push:NotesScreen
   A: "لوحة الشرف والمتفوقين"|tap -> push:_openReport:Leaderboard
   A: "شهادات التقدير"|tap -> push:CertificatesScreen
+  A: "تسجيل الدخول والنسخ السحابي" / "النسخ السحابي ({email})"|tap -> push:BackupScreen
   A: "سجل النشاطات والعمليات"|tap -> push:ActivityLogsScreen
   A: "الإعدادات العامة"|tap -> push:SettingsScreen
   A: "تصفير نقاط جميع الطلاب"|tap -> dialog:ReportsScreen#inline_1
@@ -480,10 +485,11 @@ nav|imperative Navigator.push (no route table)
   A: -
   E: -
 [SettingsScreen] lib/features/settings/settings_screen.dart
-  P: SettingsProvider, LockProvider
+  P: SettingsProvider, LockProvider, CloudBackupProvider
   W: Scaffold
     appBar: AppBar("الإعدادات")
-    body: ListView > (<dyn:expr>) + (<dyn:expr>) + ("الأمان وقفل التطبيق") + (<dyn:expr>) + ("النسخ الاحتياطي والاستعادة") + ("قوالب رسائل الواتساب") + ("سلة المحذوفات")
+    body: ListView > [cond:cloud != null] ("الحساب والنسخ السحابي" + "تسجيل الدخول بحساب Google") + (<dyn:expr>) + (<dyn:expr>) + ("الأمان وقفل التطبيق") + (<dyn:expr>) + ("النسخ الاحتياطي والاستعادة") + ("قوالب رسائل الواتساب") + ("سلة المحذوفات")
+  A: "تسجيل الدخول بحساب Google" / "{displayName}"|tap -> push:BackupScreen
   A: "تخصيص المظهر والأيقونات"|tap -> push:ThemeCustomizationScreen
   A: "حجم وتنسيق الخط"|tap -> push:FontSettingsScreen
   A: "النسخ الاحتياطي والاستعادة"|tap -> push:BackupScreen

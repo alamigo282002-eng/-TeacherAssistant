@@ -37,6 +37,7 @@ class CloudBackupProvider extends ChangeNotifier {
   List<CloudBackupFile> _cloudFiles = const [];
   DateTime? _lastCloudBackupAt;
   bool _initialized = false;
+  bool _cloudPromptDismissed = false;
   bool _loadingAccount = false;
   bool _loadingFiles = false;
   bool _busyUpload = false;
@@ -57,6 +58,7 @@ class CloudBackupProvider extends ChangeNotifier {
   List<CloudBackupFile> get cloudFiles => _cloudFiles;
   DateTime? get lastCloudBackupAt => _lastCloudBackupAt;
   bool get initialized => _initialized;
+  bool get cloudPromptDismissed => _cloudPromptDismissed;
   bool get isSignedIn => _account != null;
   bool get loadingAccount => _loadingAccount;
   bool get loadingFiles => _loadingFiles;
@@ -397,9 +399,27 @@ class CloudBackupProvider extends ChangeNotifier {
     }
   }
 
+  /// إخفاء تنبيه ربط حساب Google في الشاشة الرئيسية.
+  Future<void> dismissCloudPrompt() async {
+    if (_cloudPromptDismissed) return;
+    _cloudPromptDismissed = true;
+    _safeNotify();
+    try {
+      final prefs = await _prefsFactory();
+      await prefs.setBool(AppConstants.prefCloudPromptDismissed, true);
+    } catch (e) {
+      AppLogger.w(
+        'Failed saving cloud prompt dismissal: $e',
+        tag: 'CloudBackupProvider',
+      );
+    }
+  }
+
   Future<void> _loadPersistedMetadata() async {
     try {
       final prefs = await _prefsFactory();
+      _cloudPromptDismissed =
+          prefs.getBool(AppConstants.prefCloudPromptDismissed) ?? false;
       final rawDate = prefs.getString(AppConstants.prefCloudLastBackupAt);
       if (rawDate != null && rawDate.isNotEmpty) {
         _lastCloudBackupAt = DateTime.tryParse(rawDate);

@@ -6,6 +6,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/app_logger.dart';
 import '../../core/widgets/app_scale_button.dart';
 import '../../core/widgets/shared_widgets.dart';
+import '../settings/backup_screen.dart';
+import '../settings/cloud_backup_provider.dart';
 import '../settings/settings_provider.dart';
 import 'home_provider.dart';
 import 'widgets/home_active_sessions_section.dart';
@@ -68,10 +70,19 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  T? _maybeWatch<T>(BuildContext context) {
+    try {
+      return Provider.of<T>(context, listen: true);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cloud = _maybeWatch<CloudBackupProvider>(context);
 
     // Selector-based state isolation: only rebuild when specific settings change
     final teacherName = context.select<SettingsProvider, String>((s) => s.teacherName);
@@ -189,12 +200,26 @@ class _HomeScreenState extends State<HomeScreen>
                     if (homeP.todaysGroups.isEmpty && !homeP.loading) {
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: EmptyState(
-                          icon: Icons.event_available_rounded,
-                          message: 'يومك فاضي النهاردة',
-                          subtitle: 'مفيش حصص في جدولك النهاردة، استمتع بوقتك أو راجع جدول الأسبوع.',
-                          actionLabel: 'عرض جدول الأسبوع',
-                          onAction: () => widget.onNavigateTab?.call(3),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            EmptyState(
+                              icon: Icons.event_available_rounded,
+                              message: 'يومك فاضي النهاردة',
+                              subtitle:
+                                  'مفيش حصص في جدولك النهاردة، استمتع بوقتك أو راجع جدول الأسبوع.',
+                              actionLabel: 'عرض جدول الأسبوع',
+                              onAction: () => widget.onNavigateTab?.call(3),
+                            ),
+                            if (_shouldShowCloudReminder(homeP, cloud)) ...[
+                              const SizedBox(height: 16),
+                              _buildCloudReminderCard(
+                                context: context,
+                                cloud: cloud!,
+                                isDark: isDark,
+                              ),
+                            ],
+                          ],
                         ),
                       );
                     }
@@ -223,6 +248,15 @@ class _HomeScreenState extends State<HomeScreen>
                           onRefreshHome: _loadHome,
                         ),
 
+                        if (_shouldShowCloudReminder(homeP, cloud)) ...[
+                          const SizedBox(height: 14),
+                          _buildCloudReminderCard(
+                            context: context,
+                            cloud: cloud!,
+                            isDark: isDark,
+                          ),
+                        ],
+
                         const SizedBox(height: 36),
                       ],
                     );
@@ -232,6 +266,115 @@ class _HomeScreenState extends State<HomeScreen>
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  bool _shouldShowCloudReminder(
+    HomeProvider homeP,
+    CloudBackupProvider? cloud,
+  ) {
+    if (cloud == null || !cloud.initialized) return false;
+    if (cloud.isSignedIn || cloud.cloudPromptDismissed) return false;
+    final hasAnyData = (homeP.stats?.totalGroups ?? 0) > 0 ||
+        (homeP.stats?.totalStudents ?? 0) > 0;
+    return hasAnyData;
+  }
+
+  Widget _buildCloudReminderCard({
+    required BuildContext context,
+    required CloudBackupProvider cloud,
+    required bool isDark,
+  }) {
+    final primary = isDark ? AppColors.darkPrimary : AppColors.primary;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+    final customColors = context.customColors;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : AppColors.lightCard,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: customColors.cardBorder, width: 1.0),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  Icons.cloud_sync_rounded,
+                  color: primary,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'احمِ بياناتك بنسخة سحابية مجانية',
+                      style: GoogleFonts.changa(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? AppColors.darkText : AppColors.lightInk,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'سجّل بحساب Google لحفظ نسخة احتياطية مشفّرة على Drive.',
+                      style: GoogleFonts.alexandria(
+                        fontSize: 12,
+                        height: 1.45,
+                        color: muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'إخفاء التنبيه',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icon(Icons.close_rounded, size: 18, color: muted),
+                onPressed: () => cloud.dismissCloudPrompt(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const BackupScreen()),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: primary,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: const Size(0, 34),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.login_rounded, size: 16),
+              label: Text(
+                'تسجيل الدخول وربط Drive',
+                style: GoogleFonts.alexandria(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -13,6 +13,7 @@ import '../auth/lock_provider.dart';
 import '../developer/developer_options_screen.dart';
 import '../onboarding/app_setup_screen.dart';
 import 'backup_screen.dart';
+import 'cloud_backup_provider.dart';
 import 'font_settings_screen.dart';
 import 'privacy_policy_screen.dart';
 import 'settings_provider.dart';
@@ -28,10 +29,19 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  T? _maybeWatch<T>(BuildContext context) {
+    try {
+      return Provider.of<T>(context, listen: true);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final lockP = context.watch<LockProvider>();
+    final cloud = _maybeWatch<CloudBackupProvider>(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isExam = settings.examMode;
 
@@ -49,6 +59,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
         children: [
+          if (cloud != null) ...[
+            _buildSectionHeader(
+              title: 'الحساب والنسخ السحابي',
+              icon: Icons.account_circle_rounded,
+              iconColor: isDark ? AppColors.darkPrimary : AppColors.primary,
+              isDark: isDark,
+            ),
+            _groupedCard(
+              isDark: isDark,
+              children: [
+                _buildCloudAccountTopRow(context, cloud, isDark),
+              ],
+            ),
+          ],
+
           // ── 1. المظهر والخط ──
           _buildSectionHeader(
             title: 'المظهر والخط',
@@ -219,6 +244,95 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
       child: child,
+    );
+  }
+
+  Widget _buildCloudAccountTopRow(
+    BuildContext context,
+    CloudBackupProvider cloud,
+    bool isDark,
+  ) {
+    final primary = isDark ? AppColors.darkPrimary : AppColors.primary;
+    final muted = isDark ? AppColors.darkMuted : AppColors.muted;
+    final bg = isDark ? const Color(0xFF143526) : const Color(0xFFDCFCE7);
+    final account = cloud.account;
+
+    if (account == null) {
+      return ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        leading: _buildLeadingIcon(Icons.cloud_sync_rounded, primary, bg),
+        title: Text(
+          'تسجيل الدخول بحساب Google',
+          style: GoogleFonts.alexandria(
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        subtitle: Text(
+          'ربط Drive لحفظ واستعادة نسخك الاحتياطية المشفّرة',
+          style: GoogleFonts.alexandria(fontSize: 12, color: muted),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'ربط',
+              style: GoogleFonts.alexandria(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: primary,
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.arrow_forward_ios_rounded, size: 13),
+          ],
+        ),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const BackupScreen()),
+        ),
+      );
+    }
+
+    final displayName = account.displayName?.trim().isNotEmpty == true
+        ? account.displayName!
+        : 'حساب Google متصل';
+
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      leading: _buildLeadingIcon(Icons.cloud_done_rounded, primary, bg),
+      title: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: primary, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.alexandria(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+      subtitle: Text(
+        account.email,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: GoogleFonts.alexandria(fontSize: 12, color: muted),
+      ),
+      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 13),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const BackupScreen()),
+      ),
     );
   }
 

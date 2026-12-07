@@ -80,6 +80,7 @@ class AppConstants {
       'https://www.googleapis.com/auth/drive.appdata';
   static const String prefCloudAccountEmail = 'cloud_account_email';
   static const String prefCloudLastBackupAt = 'cloud_last_backup_at';
+  static const String prefCloudPromptDismissed = 'cloud_prompt_dismissed';
 
   // App Version & Release Info
   static const String appName = 'Tutorly';

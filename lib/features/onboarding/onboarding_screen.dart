@@ -10,6 +10,8 @@ import '../../core/utils/arabic_numbers.dart';
 import '../../core/widgets/app_scale_button.dart';
 import '../../core/widgets/app_toast.dart';
 import '../auth/lock_provider.dart';
+import '../settings/backup_screen.dart';
+import '../settings/cloud_backup_provider.dart';
 import '../settings/settings_provider.dart';
 import '../shell/main_shell.dart';
 import 'widgets/onboarding_pattern_background.dart';
@@ -353,6 +355,42 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
     }
   }
 
+  T? _maybeWatch<T>(BuildContext context) {
+    try {
+      return Provider.of<T>(context, listen: true);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  Future<void> _openCloudRestoreFromOnboarding() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const BackupScreen()),
+    );
+    if (!mounted) return;
+    if (context.read<SettingsProvider>().onboardingDone) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const MainShell()),
+        (_) => false,
+      );
+    }
+  }
+
+  Future<void> _handleOnboardingCloudSignIn(CloudBackupProvider cloud) async {
+    if (cloud.isBusy) return;
+    final signedIn = await cloud.signIn();
+    if (!mounted) return;
+    if (signedIn && cloud.account != null) {
+      AppToast.showSuccess(
+        context,
+        'تم ربط حساب Google (${cloud.account!.email}) بنجاح',
+      );
+    } else if (cloud.errorMessage != null) {
+      AppToast.showError(context, cloud.errorMessage!);
+    }
+  }
+
   OnboardingStepType _getStepType(int step) {
     switch (step) {
       case 1:
@@ -494,6 +532,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
   // STEP 1: Profile & User Agreement
   // =============================================================
   Widget _buildStep1Profile(bool isDark) {
+    final cloud = _maybeWatch<CloudBackupProvider>(context);
+    final primaryCol = isDark ? AppColors.darkPrimary : AppColors.primary;
     return Form(
       key: _step1FormKey,
       child: Column(
@@ -656,7 +696,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'بمتابعتك فأنت توافق على شروط اتفاقية الاستخدام وسياسة الخصوصية المحلية (بياناتك محفوظة 100% على هاتفك).',
+                        'بمتابعتك فأنت توافق على شروط اتفاقية الاستخدام وسياسة الخصوصية المحلية (بياناتك محفوظة محلياً مع خيار النسخ السحابي المشفّر عبر Google Drive).',
                         style: GoogleFonts.alexandria(
                           fontSize: 12,
                           color: isDark ? AppColors.darkText : AppColors.ink,
@@ -690,6 +730,137 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
               ],
             ),
           ),
+          if (cloud != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCard : AppColors.lightCard,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: primaryCol.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          cloud.isSignedIn
+                              ? Icons.cloud_done_rounded
+                              : Icons.cloud_sync_rounded,
+                          color: primaryCol,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              cloud.isSignedIn
+                                  ? 'تم ربط حساب Google للنسخ السحابي'
+                                  : 'تسجيل الدخول بحساب Google (اختياري)',
+                              style: GoogleFonts.changa(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? AppColors.darkText
+                                    : AppColors.ink,
+                              ),
+                            ),
+                            Text(
+                              cloud.isSignedIn && cloud.account != null
+                                  ? cloud.account!.email
+                                  : 'لحفظ نسخك المشفّرة على Drive أو استعادة نسخة سابقة فوراً.',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.alexandria(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? AppColors.darkMuted
+                                    : AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      if (!cloud.isSignedIn)
+                        TextButton.icon(
+                          onPressed: cloud.isBusy
+                              ? null
+                              : () => _handleOnboardingCloudSignIn(cloud),
+                          style: TextButton.styleFrom(
+                            foregroundColor: primaryCol,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            minimumSize: const Size(0, 34),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: cloud.loadingAccount
+                              ? SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: primaryCol,
+                                  ),
+                                )
+                              : const Icon(Icons.login_rounded, size: 16),
+                          label: Text(
+                            'تسجيل الدخول',
+                            style: GoogleFonts.alexandria(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      TextButton.icon(
+                        onPressed: _openCloudRestoreFromOnboarding,
+                        style: TextButton.styleFrom(
+                          foregroundColor: isDark
+                              ? AppColors.darkMuted
+                              : AppColors.muted,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(0, 34),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.cloud_download_rounded, size: 16),
+                        label: Text(
+                          'استعادة نسخة سابقة',
+                          style: GoogleFonts.alexandria(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
         ],
       ),
@@ -1825,6 +1996,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
   // =============================================================
   Widget _buildStep5Security(bool isDark) {
     final primaryCol = isDark ? AppColors.darkPrimary : AppColors.primary;
+    final cloud = _maybeWatch<CloudBackupProvider>(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2094,6 +2266,130 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
             ],
           ),
         ),
+        if (cloud != null) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      cloud.isSignedIn
+                          ? Icons.cloud_done_rounded
+                          : Icons.cloud_sync_rounded,
+                      color: primaryCol,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'النسخ السحابي بحساب Google (اختياري)',
+                        style: GoogleFonts.changa(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.darkText : AppColors.ink,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (cloud.isSignedIn && cloud.account != null) ...[
+                  Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: primaryCol,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'حساب متصل: ${cloud.account!.email}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.alexandria(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? AppColors.darkText : AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed:
+                            cloud.isBusy ? null : () => cloud.signOut(),
+                        child: Text(
+                          'تغيير',
+                          style: GoogleFonts.alexandria(
+                            fontSize: 12,
+                            color: isDark
+                                ? AppColors.darkMuted
+                                : AppColors.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  Text(
+                    'اربط حساب Google لحفظ نسخة احتياطية مشفّرة من بياناتك على Drive مجاناً، أو اربطه لاحقاً من الإعدادات.',
+                    style: GoogleFonts.alexandria(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: isDark ? AppColors.darkMuted : AppColors.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: cloud.isBusy
+                          ? null
+                          : () => _handleOnboardingCloudSignIn(cloud),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: primaryCol,
+                        side: BorderSide(color: primaryCol),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: cloud.loadingAccount
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: primaryCol,
+                              ),
+                            )
+                          : const Icon(Icons.login_rounded, size: 18),
+                      label: Text(
+                        'تسجيل الدخول بحساب Google',
+                        style: GoogleFonts.alexandria(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -36,10 +36,13 @@ import 'package:helper/features/exams/exams_provider.dart';
 import 'package:helper/features/finance/finance_provider.dart';
 import 'package:helper/features/groups/groups_provider.dart';
 import 'package:helper/features/home/home_provider.dart';
+import 'package:helper/features/home/home_screen.dart';
 import 'package:helper/features/notes/notes_provider.dart';
+import 'package:helper/features/onboarding/onboarding_screen.dart';
 import 'package:helper/features/pdf_exam/pdf_exams_provider.dart';
 import 'package:helper/features/reports/activity_log_provider.dart';
 import 'package:helper/features/reports/reports_provider.dart';
+import 'package:helper/features/reports/reports_screen.dart';
 import 'package:helper/features/settings/backup_screen.dart';
 import 'package:helper/features/settings/cloud_backup_provider.dart';
 import 'package:helper/features/settings/settings_provider.dart';
@@ -947,6 +950,171 @@ void main() {
 
       expect(find.text('tutorly_uploaded.tutorlybak'), findsNothing);
       expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('SettingsScreen top card and ReportsScreen tile expose Google Sign-In prominently', (tester) async {
+      auth.interactiveSession = const GoogleAccountSession(
+        id: 'u-2',
+        email: 'hoda.teacher@gmail.com',
+        displayName: 'أ/ هدى إبراهيم',
+      );
+      final cloudProvider = CloudBackupProvider(
+        auth: auth,
+        drive: GoogleDriveBackupService(
+          auth: auth,
+          localBackupService: localService,
+          httpClient: MockClient((_) async => http.Response('{"files":[]}', 200)),
+        ),
+      );
+      await tester.runAsync(() => cloudProvider.initialize());
+
+      // 1. SettingsScreen shows Google Sign-In right at top when disconnected
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          wrapWithAllProviders(
+            cloudProvider: cloudProvider,
+            child: const SettingsScreen(),
+          ),
+        );
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('الحساب والنسخ السحابي'), findsOneWidget);
+      expect(find.text('تسجيل الدخول بحساب Google'), findsOneWidget);
+
+      // Sign in via provider and verify Settings top card switches to connected account details
+      await tester.runAsync(() => cloudProvider.signIn());
+      await tester.pumpAndSettle();
+      expect(find.text('أ/ هدى إبراهيم'), findsOneWidget);
+      expect(find.text('hoda.teacher@gmail.com'), findsOneWidget);
+
+      // 2. ReportsScreen (More tab) shows connected Google account under النظام والإدارة
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          wrapWithAllProviders(
+            cloudProvider: cloudProvider,
+            child: const ReportsScreen(),
+          ),
+        );
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+
+      final cloudTileFinder = find.text('النسخ السحابي (hoda.teacher@gmail.com)');
+      await tester.scrollUntilVisible(
+        cloudTileFinder,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(cloudTileFinder, findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('OnboardingScreen Step 1 exposes optional Google Sign-In and connects account cleanly', (tester) async {
+      auth.interactiveSession = const GoogleAccountSession(
+        id: 'u-3',
+        email: 'kareem@gmail.com',
+        displayName: 'أ/ كريم',
+      );
+      final cloudProvider = CloudBackupProvider(
+        auth: auth,
+        drive: GoogleDriveBackupService(
+          auth: auth,
+          localBackupService: localService,
+          httpClient: MockClient((_) async => http.Response('{"files":[]}', 200)),
+        ),
+      );
+      await tester.runAsync(() => cloudProvider.initialize());
+
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          wrapWithAllProviders(
+            cloudProvider: cloudProvider,
+            child: const OnboardingScreen(),
+          ),
+        );
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+
+      final signInFinder = find.text('تسجيل الدخول');
+      expect(find.text('تسجيل الدخول بحساب Google (اختياري)'), findsOneWidget);
+      expect(find.text('استعادة نسخة سابقة'), findsOneWidget);
+
+      await tester.ensureVisible(signInFinder);
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(signInFinder);
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(cloudProvider.isSignedIn, isTrue);
+      expect(find.text('kareem@gmail.com'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('HomeScreen shows dismissible Google Drive reminder for existing data and persists dismissal', (tester) async {
+      await tester.runAsync(() => _seedSampleTeacherData(db));
+
+      final cloudProvider = CloudBackupProvider(
+        auth: auth,
+        drive: GoogleDriveBackupService(
+          auth: auth,
+          localBackupService: localService,
+          httpClient: MockClient((_) async => http.Response('{"files":[]}', 200)),
+        ),
+      );
+      await tester.runAsync(() => cloudProvider.initialize());
+
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          wrapWithAllProviders(
+            cloudProvider: cloudProvider,
+            child: const HomeScreen(),
+          ),
+        );
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await tester.pump();
+      });
+      // HomeScreen repeats pulse animation indefinitely, so pump fixed duration rather than pumpAndSettle.
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final reminderTitle = find.text('احمِ بياناتك بنسخة سحابية مجانية');
+      expect(reminderTitle, findsOneWidget);
+      expect(find.text('تسجيل الدخول وربط Drive'), findsOneWidget);
+
+      final dismissIcon = find.byTooltip('إخفاء التنبيه');
+      await tester.ensureVisible(dismissIcon);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(() async {
+        await tester.tap(dismissIcon);
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await tester.pump();
+      });
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('احمِ بياناتك بنسخة سحابية مجانية'), findsNothing);
+      await tester.runAsync(() async {
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool(AppConstants.prefCloudPromptDismissed), isTrue);
+      });
 
       await tester.pumpWidget(const SizedBox());
     });

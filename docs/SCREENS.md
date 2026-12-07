@@ -85,7 +85,7 @@
 |---|---|---|---|
 | الملاحظات | `notes/notes_screen.dart` | `NotesProvider` | AddNote |
 | إضافة ملاحظة | `notes/add_note_screen.dart` | `NotesProvider` | — |
-| التقارير | `reports/reports_screen.dart` | `ReportsProvider` | AttendanceReports, Exams, Finance, Notes, Certificates, Settings, ActivityLogs |
+| التقارير | `reports/reports_screen.dart` | `ReportsProvider` + `CloudBackupProvider` | AttendanceReports, Exams, Finance, Notes, Certificates, Backup, Settings, ActivityLogs |
 | تقرير حضور | `reports/screens/attendance_reports_screen.dart` | Repositories مباشرة (`AttendanceRepository`) | GroupSessionReportDetail |
 | تفاصيل جلسة | داخل `attendance_reports_screen.dart` (`GroupSessionReportDetailScreen`) | نفس الملف | PdfViewer |
 | سجل النشاطات | `reports/activity_logs_screen.dart` | `ActivityLogProvider` | — |
