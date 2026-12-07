@@ -14,7 +14,7 @@
 | الترحيلات | `_runSafeMigrations` تعمل في `onOpen` و`onUpgrade` وتفحص الجدول/العمود قبل التعديل، مع `_stripLegacyProfileColumnsFallback` لـ SQLite الأقدم من 3.35 |
 | Singleton | `DatabaseHelper()` مع `setMockDatabase()` للاختبارات فقط |
 
-> قاعدة البيانات محلية بالكامل (Offline-First) دون مزامنة سحابية أو تصدير/استيراد شامل.
+> قاعدة البيانات محلية بالكامل (Offline-First) دون مزامنة سحابية؛ وتدعم التصدير والاستيراد الذري الشامل عبر `DatabaseHelper.exportAll` و`importAll` (13 جدول مستخدم مع استبعاد `app_lock` افتراضيًا) لخدمة النسخ الاحتياطي المشفّر.
 
 ## 2. الجداول
 

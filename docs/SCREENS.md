@@ -94,7 +94,8 @@
 
 | الشاشة | الملف | الحالة/البيانات | تنتقل إلى |
 |---|---|---|---|
-| الإعدادات | `settings/settings_screen.dart` | `SettingsProvider` + `LockProvider` | Trash, Fonts, ThemeCustomization, Privacy, WhatsAppTemplates, AppSetup, DeveloperOptions |
+| الإعدادات | `settings/settings_screen.dart` | `SettingsProvider` + `LockProvider` | Backup, Trash, Fonts, ThemeCustomization, Privacy, WhatsAppTemplates, AppSetup, DeveloperOptions |
+| النسخ الاحتياطي | `settings/backup_screen.dart` | `BackupRepository` + `LocalBackupService` | تصدير/مشاركة نسخة `.tutorlybak` مشفّرة (`PBKDF2 + AES-256-GCM`) واستعادتها ذريًا |
 | الخطوط | `settings/font_settings_screen.dart` | `SettingsProvider` | — |
 | سياسة الخصوصية | `settings/privacy_policy_screen.dart` | ثابتة | — |
 | قوالب واتساب | `settings/whatsapp_templates_screen.dart` | `SettingsProvider` | — |
@@ -107,7 +108,7 @@
 1. المظهر والخط — وضع الثيم + تخصيص المظهر والأيقونات + إعدادات الخط.
 2. التواصل — قوالب رسائل واتساب.
 3. الأمان وقفل التطبيق — PIN / البصمة.
-4. البيانات — سلة المهملات.
+4. البيانات — النسخ الاحتياطي والاستعادة + سلة المهملات.
 5. النظام ومعلومات التطبيق — أذونات الملفات والبطارية + الإصدار وسجل التحديثات + خيارات المطور (عند تفعيلها).
 6. بطاقة «عن التطبيق».
 

@@ -236,4 +236,12 @@ class ExamsProvider extends ChangeNotifier {
       entityType: 'exam',
     );
   }
+
+  /// مسح الكاش المؤقت للامتحانات بعد استعادة نسخة احتياطية.
+  void clearCache() {
+    _examsByGroup.clear();
+    _studentExamHistory = [];
+    _errorMessage = null;
+    notifyListeners();
+  }
 }

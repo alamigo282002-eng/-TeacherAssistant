@@ -55,7 +55,7 @@ Services (cross-cutting): PDF, quiz extractor, widget, background optimization
 
 ## 4. إدارة الحالة (`lib/app.dart`)
 
-- `MultiProvider` يسجّل **10 Repositories** كمزوّدات ثم **12 Provider** (حسب `lib/app.dart`).
+- `MultiProvider` يسجّل **11 Repository** كمزوّدات (بالإضافة إلى `AppLockRepository` في `LockProvider`؛ الإجمالي 12 مستودعًا) ثم **12 Provider** (حسب `lib/app.dart`).
 - Provider مشترك: `SettingsProvider`, `LockProvider`, `ActivityLogProvider`.
 - Providers ميزات: `GroupsProvider`, `StudentsProvider`, `AttendanceProvider`, `HomeProvider`, `ExamsProvider`, `FinanceProvider`, `NotesProvider`, `ReportsProvider`, `PdfExamsProvider`.
 - `Consumer<SettingsProvider>` في الجذر ينتظر `initialized` قبل بناء `MaterialApp`، ثم يختار Splash/Onboarding/MainShell حسب الإعدادات.
@@ -70,7 +70,7 @@ Services (cross-cutting): PDF, quiz extractor, widget, background optimization
 
 ## 5. طبقة البيانات
 
-- `DatabaseHelper` singleton، `teacher_assistant.db`، الإصدار 5، WAL، `foreign_keys=ON`، `checkpoint()` عند الإيقاف.
+- `DatabaseHelper` singleton، `teacher_assistant.db`، الإصدار 5، WAL، `foreign_keys=ON`، `checkpoint()` عند الإيقاف، مع `exportAll`/`importAll` ذريين عبر معاملة SQLite واحدة.
 - 14 جدولًا و32 فهرسًا صريحًا. القيود:
   - `attendance UNIQUE(student_id, date)`.
   - `payments UNIQUE(student_id, group_id, month, year)`.

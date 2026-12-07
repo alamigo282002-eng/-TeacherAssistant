@@ -685,6 +685,26 @@ class AttendanceProvider extends ChangeNotifier {
   int get homeworkDoneCount => _entries.where((e) => e.homeworkStatus == 'done' || e.homeworkDone).length;
   int get activeParticipationCount => _entries.where((e) => e.participation == 'active').length;
 
+  /// تصفير الكاش الداخلي للحضور بعد استعادة نسخة احتياطية شاملة.
+  void resetState() {
+    _loadRequestId++;
+    _noteDebounceTimer?.cancel();
+    _entries = [];
+    _groupId = null;
+    _errorMessage = null;
+    _hasUnsavedChanges = false;
+    _loading = false;
+    _saving = false;
+    _savedStatuses.clear();
+    _savedHomework.clear();
+    _savedRecitation.clear();
+    _savedSessionPoints.clear();
+    _awardingPointStudentIds.clear();
+    _monthSessionsMap = {};
+    _studentAbsenceCounts = {};
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _noteDebounceTimer?.cancel();

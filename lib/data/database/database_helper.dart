@@ -1137,4 +1137,147 @@ class DatabaseHelper {
     final db = await database;
     return await db.rawQuery(sql, arguments);
   }
+
+  // --- Backup Export / Import (DB v5 — all user tables excluding app_lock) ---
+
+  /// ترتيب إدراج الجداول من الآباء إلى الأبناء حفاظًا على قيود المفاتيح الأجنبية (FK).
+  static const List<String> backupTableInsertOrder = <String>[
+    AppConstants.tableGroups,
+    AppConstants.tableStudents,
+    AppConstants.tableAttendance,
+    AppConstants.tableExams,
+    AppConstants.tablePayments,
+    AppConstants.tableNotes,
+    AppConstants.tableActivityLogs,
+    AppConstants.tableExpenses,
+    AppConstants.tableExpenseCategories,
+    AppConstants.tablePdfExams,
+    AppConstants.tableTrash,
+    AppConstants.tableExamResults,
+    AppConstants.tablePaymentTransactions,
+  ];
+
+  /// تصدير لقطة متسقة لجميع جداول بيانات المستخدم (باستثناء `app_lock` افتراضيًا).
+  Future<Map<String, List<Map<String, dynamic>>>> exportAll({
+    bool includeAppLock = false,
+  }) async {
+    await checkpoint();
+    final db = await database;
+    final tables = <String>[
+      ...backupTableInsertOrder,
+      if (includeAppLock) AppConstants.tableAppLock,
+    ];
+
+    final result = <String, List<Map<String, dynamic>>>{};
+    await db.transaction((txn) async {
+      for (final table in tables) {
+        if (!await tableExists(txn, table)) {
+          result[table] = <Map<String, dynamic>>[];
+          continue;
+        }
+        final rows = await txn.query(table);
+        result[table] = rows
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList(growable: false);
+      }
+    });
+    return result;
+  }
+
+  /// استيراد ذري كامل داخل معاملة SQLite واحدة (يرتد بالكامل تلقائيًا عند أي خطأ).
+  /// يحافظ على `app_lock` افتراضيًا لمنع قفل الجهاز الحالي برمز منسي (`ARCH-04`).
+  Future<Map<String, int>> importAll(
+    Map<String, dynamic> tablesData, {
+    bool includeAppLock = false,
+  }) async {
+    final insertTables = <String>[
+      ...backupTableInsertOrder,
+      if (includeAppLock) AppConstants.tableAppLock,
+    ];
+    final deleteTables = insertTables.reversed.toList(growable: false);
+
+    // التحقق الأولي من بنية البيانات قبل فتح المعاملة
+    final normalized = <String, List<Map<String, dynamic>>>{};
+    for (final table in insertTables) {
+      final rawList = tablesData[table];
+      if (rawList == null) {
+        normalized[table] = const <Map<String, dynamic>>[];
+        continue;
+      }
+      if (rawList is! List) {
+        throw FormatException('بنية جدول $table في النسخة غير صالحة');
+      }
+      final parsedRows = <Map<String, dynamic>>[];
+      for (final item in rawList) {
+        if (item is! Map) {
+          throw FormatException('أحد صفوف جدول $table غير صالح');
+        }
+        parsedRows.add(Map<String, dynamic>.from(item));
+      }
+      normalized[table] = parsedRows;
+    }
+
+    final db = await database;
+    final insertedCounts = <String, int>{};
+
+    await db.transaction((txn) async {
+      for (final table in deleteTables) {
+        if (await tableExists(txn, table)) {
+          await txn.delete(table);
+        }
+      }
+
+      for (final table in insertTables) {
+        if (!await tableExists(txn, table)) {
+          insertedCounts[table] = 0;
+          continue;
+        }
+        final infoRows = await txn.rawQuery('PRAGMA table_info($table)');
+        final validColumns = infoRows
+            .map((r) => r['name'] as String?)
+            .whereType<String>()
+            .toSet();
+
+        final rows = normalized[table] ?? const <Map<String, dynamic>>[];
+        int count = 0;
+        for (final row in rows) {
+          final sanitized = <String, dynamic>{};
+          for (final entry in row.entries) {
+            if (validColumns.contains(entry.key)) {
+              sanitized[entry.key] = entry.value;
+            }
+          }
+          if (sanitized.isEmpty) continue;
+          await txn.insert(
+            table,
+            sanitized,
+            conflictAlgorithm: ConflictAlgorithm.abort,
+          );
+          count++;
+        }
+        insertedCounts[table] = count;
+      }
+    });
+
+    await checkpoint();
+    return insertedCounts;
+  }
+
+  /// إرجاع عدد الصفوف لكل جدول بيانات بدون تحميل كامل السجلات في الذاكرة.
+  Future<Map<String, int>> getBackupTableCounts() async {
+    final db = await database;
+    final counts = <String, int>{};
+    for (final table in backupTableInsertOrder) {
+      if (!await tableExists(db, table)) {
+        counts[table] = 0;
+        continue;
+      }
+      counts[table] =
+          Sqflite.firstIntValue(
+            await db.rawQuery('SELECT COUNT(*) FROM $table'),
+          ) ??
+          0;
+    }
+    return counts;
+  }
 }

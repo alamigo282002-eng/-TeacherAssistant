@@ -72,12 +72,17 @@ class AppButton extends StatelessWidget {
                   Icon(icon, size: 18, color: textColor),
                   const SizedBox(width: 8),
                 ],
-                Text(
-                  label,
-                  style: GoogleFonts.alexandria(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: textColor,
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.alexandria(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: textColor,
+                    ),
                   ),
                 ),
               ],

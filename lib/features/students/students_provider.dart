@@ -256,6 +256,13 @@ class StudentsProvider extends ChangeNotifier {
     }
   }
 
+  /// إزالة تفاصيل الطالب المخزنة مؤقتًا عند استعادة نسخة احتياطية.
+  void clearSelectedDetail() {
+    _selectedStudentDetail = null;
+    _detailLoading = false;
+    notifyListeners();
+  }
+
   Future<List<StudentModel>> getByGroup(String groupId) {
     return _repo.getByGroup(groupId);
   }

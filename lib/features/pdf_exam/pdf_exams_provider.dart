@@ -73,6 +73,12 @@ class PdfExamsProvider extends ChangeNotifier {
     _debounce = Timer(const Duration(milliseconds: 600), flush);
   }
 
+  /// إلغاء أي حفظ مؤجل في الذاكرة دون كتابته قبل استعادة نسخة احتياطية.
+  void discardPendingChanges() {
+    _debounce?.cancel();
+    _pending.clear();
+  }
+
   /// يكتب أي تعديلات معلّقة فورًا (عند الخروج من المحرر).
   Future<void> flush() async {
     _debounce?.cancel();

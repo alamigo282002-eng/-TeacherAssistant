@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'core/theme/app_theme.dart';
 import 'data/repositories/activity_log_repository.dart';
 import 'data/repositories/attendance_repository.dart';
+import 'data/repositories/backup_repository.dart';
 import 'data/repositories/exam_repository.dart';
 import 'data/repositories/expense_repository.dart';
 import 'data/repositories/group_repository.dart';
@@ -78,6 +79,7 @@ class _TeacherAssistantAppState extends State<TeacherAssistantApp> with WidgetsB
         Provider(create: (_) => ExpenseRepository()),
         Provider(create: (_) => ActivityLogRepository()),
         Provider(create: (_) => PdfExamRepository()),
+        Provider(create: (_) => BackupRepository()),
 
         // -------------------------------------------------------------
         // 2. PRESENTATION / STATE MANAGEMENT LAYER (DEPENDENCY INJECTION)

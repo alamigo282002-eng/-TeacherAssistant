@@ -1,5 +1,5 @@
 @META
-generated=2026-12-06T00:00:00Z|commit=working-tree|dart_files_in_lib=150
+generated=2026-12-07T05:45:00Z|commit=working-tree|dart_files_in_lib=154
 
 @THEME
 light_hex|bg=#FFF3EBD6|card=#FFFAF6EA|cardAlt=#FFFFFFFF|ink=#FF02110C|muted=#9902110C|primary=#FF1A422F|border=#FFE2D9C0|red=#FFC84B31|orange=#FFD97706|secondary=#FF2F6B4D|secondaryContainer=#1F1A422F|navActiveBg=#1F1A422F|navActiveIcon=#FF1A422F|src=lib/core/theme/app_theme.dart
@@ -457,6 +457,15 @@ nav|imperative Navigator.push (no route table)
     body: ListView > (<dyn:expr>) + (<dyn:expr>) + (<dyn:expr>) + ("الخط العريض")
   A: <dyn:expr>|tap -> dialog:ConfirmationDialog
   E: -
+[BackupScreen] lib/features/settings/backup_screen.dart
+  P: SettingsProvider, LockProvider, GroupsProvider, StudentsProvider, AttendanceProvider, ExamsProvider, HomeProvider, FinanceProvider, NotesProvider, ReportsProvider, ActivityLogProvider, PdfExamsProvider
+  W: Scaffold
+    appBar: AppBar("النسخ الاحتياطي والاستعادة")
+    body: ListView > ("حماية البيانات محلياً بالكامل") + ("إنشاء نسخة احتياطية مشفّرة") + AppButton("حفظ النسخة على الجهاز") + AppButton("مشاركة النسخة الاحتياطية") + ("استعادة نسخة احتياطية") + AppButton("اختيار ملف للاستعادة")
+  A: "حفظ النسخة على الجهاز"|tap -> call:LocalBackupService.exportAndSaveToDevice
+  A: "مشاركة النسخة الاحتياطية"|tap -> call:LocalBackupService.exportAndShare
+  A: "اختيار ملف للاستعادة"|tap -> dialog:_RestorePasswordDialog -> dialog:PreviewRestoreDialog -> call:LocalBackupService.restoreFromEncryptedBytes
+  E: -
 [PrivacyPolicyScreen] lib/features/settings/privacy_policy_screen.dart
   P: -
   W: Scaffold
@@ -468,9 +477,10 @@ nav|imperative Navigator.push (no route table)
   P: SettingsProvider, LockProvider
   W: Scaffold
     appBar: AppBar("الإعدادات")
-    body: ListView > (<dyn:expr>) + (<dyn:expr>) + ("الأمان وقفل التطبيق") + (<dyn:expr>) + ("قوالب رسائل الواتساب") + ("سلة المحذوفات")
+    body: ListView > (<dyn:expr>) + (<dyn:expr>) + ("الأمان وقفل التطبيق") + (<dyn:expr>) + ("النسخ الاحتياطي والاستعادة") + ("قوالب رسائل الواتساب") + ("سلة المحذوفات")
   A: "تخصيص المظهر والأيقونات"|tap -> push:ThemeCustomizationScreen
   A: "حجم وتنسيق الخط"|tap -> push:FontSettingsScreen
+  A: "النسخ الاحتياطي والاستعادة"|tap -> push:BackupScreen
   A: "قوالب رسائل الواتساب"|tap -> push:WhatsAppTemplatesScreen
   A: "سلة المحذوفات"|tap -> push:TrashScreen
   A: "سياسة الخصوصية"|tap -> push:PrivacyPolicyScreen

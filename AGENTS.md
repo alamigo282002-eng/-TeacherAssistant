@@ -5,7 +5,7 @@
 
 ## 1. ما هو المشروع؟
 
-تطبيق Flutter (Android + Web) لإدارة عمل المدرّس الخصوصي: مجموعات، طلاب، حضور، امتحانات، شهادات، مصروفات، مدفوعات، تقارير، ملاحظات، سجل نشاطات، وسلة محذوفات.
+تطبيق Flutter (Android + Web) لإدارة عمل المدرّس الخصوصي: مجموعات، طلاب، حضور، امتحانات، شهادات، مصروفات، مدفوعات، تقارير، ملاحظات، سجل نشاطات، سلة محذوفات، ونسخ احتياطي محلي مشفّر.
 - اللغة والواجهة: عربية بالكامل، RTL.
 - المعمارية: `Provider` + `ChangeNotifier`، وطبقة `Repositories` فوق SQLite عبر `sqflite`.
 - قاعدة البيانات: `teacher_assistant.db` — الإصدار **5**، 14 جدولًا (32 فهرسًا)، WAL + Foreign Keys.
@@ -39,11 +39,11 @@ lib/
   main.dart                 تهيئة النظام المحلي وتشغيل التطبيق (SharedPreferences + SQLite)
   app.dart                  MultiProvider + MaterialApp + الثيم + الحارس
   core/                     constants/ services/ utils/ theme/ widgets/
-  data/database/            database_helper.dart: DDL + migrations + indexes (v5)
+  data/database/            database_helper.dart: DDL + migrations + indexes (v5) + exportAll/importAll
   data/models/              نماذج البيانات (toMap/fromMap/copyWith)
-  data/repositories/        11 Repository (المصدر الوحيد لـ SQL)
+  data/repositories/        12 Repository (المصدر الوحيد لـ SQL)
   features/<feature>/       الشاشات + widgets + <name>_provider.dart
-test/                       52 ملف اختبار
+test/                       53 ملف اختبار
 android/                    Manifest + التوقيع + الأصول
 cloudflare_worker_quiz.js   Worker + D1 للاختبارات الأونلاين
 ```

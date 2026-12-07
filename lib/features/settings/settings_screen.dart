@@ -12,6 +12,7 @@ import '../../core/widgets/app_toast.dart';
 import '../auth/lock_provider.dart';
 import '../developer/developer_options_screen.dart';
 import '../onboarding/app_setup_screen.dart';
+import 'backup_screen.dart';
 import 'font_settings_screen.dart';
 import 'privacy_policy_screen.dart';
 import 'settings_provider.dart';
@@ -96,7 +97,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           _groupedCard(
             isDark: isDark,
-            children: [_buildTrashRow(context, isDark)],
+            children: [
+              _buildBackupRow(context, isDark),
+              _buildTrashRow(context, isDark),
+            ],
           ),
 
           // ── 5. النظام ومعلومات التطبيق ──
@@ -178,20 +182,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),
-        child: Column(
-          children: [
-            for (int i = 0; i < children.length; i++) ...[
-              children[i],
-              if (i < children.length - 1)
-                Divider(
-                  height: 1,
-                  thickness: 0.7,
-                  indent: 58,
-                  endIndent: 14,
-                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-                ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            children: [
+              for (int i = 0; i < children.length; i++) ...[
+                children[i],
+                if (i < children.length - 1)
+                  Divider(
+                    height: 1,
+                    thickness: 0.7,
+                    indent: 58,
+                    endIndent: 14,
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -620,6 +627,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // =============================================================
   // SECTION 4: البيانات
   // =============================================================
+  Widget _buildBackupRow(BuildContext context, bool isDark) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      leading: _buildLeadingIcon(
+        Icons.backup_rounded,
+        isDark ? AppColors.darkPrimary : AppColors.primary,
+        isDark ? const Color(0xFF143526) : const Color(0xFFDCFCE7),
+      ),
+      title: Text(
+        'النسخ الاحتياطي والاستعادة',
+        style: GoogleFonts.alexandria(fontSize: 14, fontWeight: FontWeight.bold),
+      ),
+      subtitle: Text(
+        'تصدير نسخة مشفّرة بالكامل واستعادتها بأمان',
+        style: GoogleFonts.alexandria(
+          fontSize: 12,
+          color: isDark ? AppColors.darkMuted : AppColors.muted,
+        ),
+      ),
+      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 13),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const BackupScreen()),
+      ),
+    );
+  }
+
   Widget _buildTrashRow(BuildContext context, bool isDark) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
