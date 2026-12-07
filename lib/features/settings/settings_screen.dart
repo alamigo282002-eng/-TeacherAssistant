@@ -640,7 +640,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         style: GoogleFonts.alexandria(fontSize: 14, fontWeight: FontWeight.bold),
       ),
       subtitle: Text(
-        'تصدير نسخة مشفّرة بالكامل واستعادتها بأمان',
+        'نسخ محلي مشفّر وحفظ سحابي على Google Drive',
         style: GoogleFonts.alexandria(
           fontSize: 12,
           color: isDark ? AppColors.darkMuted : AppColors.muted,

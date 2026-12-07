@@ -1,8 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/backup_manager.dart';
+import '../../core/services/google_drive_cloud_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/app_logger.dart';
 import '../../core/utils/arabic_numbers.dart';
@@ -22,6 +25,7 @@ import '../pdf_exam/pdf_exams_provider.dart';
 import '../reports/activity_log_provider.dart';
 import '../reports/reports_provider.dart';
 import '../students/students_provider.dart';
+import 'cloud_backup_provider.dart';
 import 'settings_provider.dart';
 
 /// شاشة النسخ الاحتياطي المشفّر والاستعادة الكاملة (Offline-First · AES-256-GCM).
@@ -73,7 +77,14 @@ class _BackupScreenState extends State<BackupScreen> {
     super.dispose();
   }
 
-  bool get _isBusy => _busySave || _busyShare || _busyRestore;
+  bool get _isBusy {
+    final cloud = _maybeRead<CloudBackupProvider>(context);
+    return _busySave ||
+        _busyShare ||
+        _busyRestore ||
+        (cloud?.busyUpload ?? false) ||
+        (cloud?.busyRestore ?? false);
+  }
 
   Future<void> _loadOverview() async {
     setState(() => _loadingOverview = true);
@@ -191,14 +202,24 @@ class _BackupScreenState extends State<BackupScreen> {
 
     if (!mounted || picked == null) return;
 
-    final password = await _showRestorePasswordDialog(picked.fileName);
+    await _decryptPreviewAndRestore(
+      fileName: picked.fileName,
+      encryptedBytes: picked.bytes,
+    );
+  }
+
+  Future<void> _decryptPreviewAndRestore({
+    required String fileName,
+    required Uint8List encryptedBytes,
+  }) async {
+    final password = await _showRestorePasswordDialog(fileName);
     if (!mounted || password == null) return;
 
     setState(() => _busyRestore = true);
     BackupSnapshot? snapshot;
     try {
       snapshot = await _backupService.previewEncryptedBackup(
-        encryptedBytes: picked.bytes,
+        encryptedBytes: encryptedBytes,
         password: password,
       );
     } on BackupCryptoException catch (e) {
@@ -223,7 +244,7 @@ class _BackupScreenState extends State<BackupScreen> {
 
     if (!mounted || snapshot == null) return;
 
-    final confirmed = await _showRestorePreviewDialog(picked.fileName, snapshot);
+    final confirmed = await _showRestorePreviewDialog(fileName, snapshot);
     if (!mounted || confirmed != true) return;
 
     setState(() => _busyRestore = true);
@@ -232,7 +253,7 @@ class _BackupScreenState extends State<BackupScreen> {
       _maybeRead<PdfExamsProvider>(context)?.discardPendingChanges();
 
       await _backupService.restoreFromEncryptedBytes(
-        encryptedBytes: picked.bytes,
+        encryptedBytes: encryptedBytes,
         password: password,
       );
 
@@ -266,6 +287,203 @@ class _BackupScreenState extends State<BackupScreen> {
       if (mounted) {
         setState(() => _busyRestore = false);
       }
+    }
+  }
+
+  Future<void> _handleCloudSignIn(CloudBackupProvider cloud) async {
+    if (_isBusy || cloud.isBusy) return;
+    FocusScope.of(context).unfocus();
+
+    final signedIn = await cloud.signIn();
+    if (!mounted) return;
+
+    if (!signedIn) {
+      if (cloud.errorMessage != null) {
+        AppToast.showError(context, cloud.errorMessage!);
+      }
+      return;
+    }
+
+    if (cloud.errorMessage != null) {
+      AppToast.showInfo(context, cloud.errorMessage!);
+    } else {
+      AppToast.showSuccess(context, 'تم ربط حساب Google بنجاح');
+    }
+  }
+
+  Future<void> _handleCloudUpload(CloudBackupProvider cloud) async {
+    if (_isBusy || cloud.isBusy) return;
+
+    final hasFormInput =
+        _passwordCtrl.text.isNotEmpty || _confirmPasswordCtrl.text.isNotEmpty;
+    late final String password;
+    if (hasFormInput) {
+      if (!(_formKey.currentState?.validate() ?? false)) return;
+      password = _passwordCtrl.text;
+    } else {
+      final promptPassword = await _showCloudUploadPasswordDialog();
+      if (!mounted || promptPassword == null) return;
+      password = promptPassword;
+    }
+
+    FocusScope.of(context).unfocus();
+    await _maybeRead<PdfExamsProvider>(context)?.flush();
+
+    final result = await cloud.uploadBackup(
+      password: password,
+      kdfIterations: widget.kdfIterations,
+    );
+    if (!mounted) return;
+
+    if (result == null) {
+      AppToast.showError(
+        context,
+        cloud.errorMessage ?? 'تعذّر رفع النسخة السحابية، حاول مرة أخرى',
+      );
+      return;
+    }
+
+    if (hasFormInput) {
+      _passwordCtrl.clear();
+      _confirmPasswordCtrl.clear();
+    }
+    await _loadOverview();
+    if (!mounted) return;
+
+    AppToast.showSuccess(
+      context,
+      'تم تشفير ورفع النسخة السحابية (${result.uploaded.name}) بنجاح',
+    );
+  }
+
+  Future<void> _handleCloudRestore(
+    CloudBackupProvider cloud,
+    CloudBackupFile file,
+  ) async {
+    if (_isBusy || cloud.isBusy) return;
+    FocusScope.of(context).unfocus();
+
+    final bytes = await cloud.downloadBackupBytes(file.id);
+    if (!mounted) return;
+
+    if (bytes == null) {
+      AppToast.showError(
+        context,
+        cloud.errorMessage ?? 'تعذّر تنزيل النسخة السحابية',
+      );
+      return;
+    }
+
+    await _decryptPreviewAndRestore(
+      fileName: file.name,
+      encryptedBytes: bytes,
+    );
+  }
+
+  Future<void> _handleCloudDelete(
+    CloudBackupProvider cloud,
+    CloudBackupFile file,
+  ) async {
+    if (_isBusy || cloud.isBusy) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            title: Text(
+              'حذف النسخة السحابية؟',
+              style: GoogleFonts.changa(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            content: Text(
+              'سيتم حذف "${file.name}" من مجلد التطبيقات المخفي في Google Drive، ولن تتأثر بيانات هذا الجهاز.',
+              style: GoogleFonts.alexandria(
+                fontSize: 13,
+                height: 1.5,
+                color: isDark ? AppColors.darkText : AppColors.ink,
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor:
+                      isDark ? AppColors.darkRed : AppColors.error,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('حذف'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final deleted = await cloud.deleteBackup(file.id);
+    if (!mounted) return;
+
+    if (deleted) {
+      AppToast.showSuccess(context, 'تم حذف النسخة السحابية بنجاح');
+    } else {
+      AppToast.showError(
+        context,
+        cloud.errorMessage ?? 'تعذّر حذف النسخة السحابية',
+      );
+    }
+  }
+
+  Future<void> _handleCloudSignOut(
+    CloudBackupProvider cloud, {
+    required bool disconnect,
+  }) async {
+    if (_isBusy || cloud.isBusy) return;
+
+    if (disconnect) {
+      await cloud.disconnectAccount();
+    } else {
+      await cloud.signOut();
+    }
+    if (!mounted) return;
+
+    if (cloud.errorMessage != null) {
+      AppToast.showError(context, cloud.errorMessage!);
+    } else {
+      AppToast.showInfo(
+        context,
+        disconnect
+            ? 'تم إلغاء ربط حساب Google بنجاح'
+            : 'تم تسجيل الخروج من الحساب السحابي',
+      );
+    }
+  }
+
+  Future<String?> _showCloudUploadPasswordDialog() {
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _CloudUploadPasswordDialog(),
+    );
+  }
+
+  T? _maybeWatch<T>(BuildContext context) {
+    try {
+      return Provider.of<T>(context, listen: true);
+    } on ProviderNotFoundException {
+      return null;
     }
   }
 
@@ -412,9 +630,20 @@ class _BackupScreenState extends State<BackupScreen> {
     );
   }
 
+  String _formatArabicBytes(int bytes) {
+    if (bytes < 1024) {
+      return '${ArabicNumbers.convert(bytes)} بايت';
+    }
+    if (bytes < 1024 * 1024) {
+      return '${ArabicNumbers.convert((bytes / 1024).toStringAsFixed(1))} ك.ب';
+    }
+    return '${ArabicNumbers.convert((bytes / (1024 * 1024)).toStringAsFixed(2))} م.ب';
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
+    final cloud = _maybeWatch<CloudBackupProvider>(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final isExam = settings.examMode;
@@ -455,7 +684,23 @@ class _BackupScreenState extends State<BackupScreen> {
               isDark: isDark,
               primary: primary,
               borderColor: borderColor,
+              cloud: cloud,
             ),
+            if (cloud != null) ...[
+              const SizedBox(height: 16),
+              _buildSectionTitle(
+                title: 'النسخ السحابي المشفّر (Google Drive)',
+                icon: Icons.cloud_done_rounded,
+                color: primary,
+                isDark: isDark,
+              ),
+              _buildCloudBackupCard(
+                cloud: cloud,
+                isDark: isDark,
+                primary: primary,
+                borderColor: borderColor,
+              ),
+            ],
             const SizedBox(height: 16),
             _buildSectionTitle(
               title: 'استعادة نسخة احتياطية',
@@ -651,8 +896,14 @@ class _BackupScreenState extends State<BackupScreen> {
     required bool isDark,
     required Color primary,
     required Color borderColor,
+    required CloudBackupProvider? cloud,
   }) {
     final muted = isDark ? AppColors.darkMuted : AppColors.muted;
+    final disableExport = _busySave ||
+        _busyShare ||
+        _busyRestore ||
+        (cloud?.busyUpload ?? false) ||
+        (cloud?.busyRestore ?? false);
 
     return _cardContainer(
       borderColor: borderColor,
@@ -674,7 +925,7 @@ class _BackupScreenState extends State<BackupScreen> {
             TextFormField(
               controller: _passwordCtrl,
               obscureText: _obscurePassword,
-              enabled: !_isBusy,
+              enabled: !disableExport,
               textInputAction: TextInputAction.next,
               decoration: InputDecoration(
                 labelText: 'كلمة مرور النسخة الاحتياطية',
@@ -703,7 +954,7 @@ class _BackupScreenState extends State<BackupScreen> {
             TextFormField(
               controller: _confirmPasswordCtrl,
               obscureText: _obscureConfirm,
-              enabled: !_isBusy,
+              enabled: !disableExport,
               textInputAction: TextInputAction.done,
               decoration: InputDecoration(
                 labelText: 'تأكيد كلمة المرور',
@@ -732,7 +983,7 @@ class _BackupScreenState extends State<BackupScreen> {
                 label: 'حفظ النسخة على الجهاز',
                 icon: Icons.save_alt_rounded,
                 loading: _busySave,
-                onPressed: _isBusy ? null : () => _handleExport(share: false),
+                onPressed: disableExport ? null : () => _handleExport(share: false),
               ),
             ),
             const SizedBox(height: 10),
@@ -743,12 +994,366 @@ class _BackupScreenState extends State<BackupScreen> {
                 icon: Icons.share_rounded,
                 outlined: true,
                 loading: _busyShare,
-                onPressed: _isBusy ? null : () => _handleExport(share: true),
+                onPressed: disableExport ? null : () => _handleExport(share: true),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildCloudBackupCard({
+    required CloudBackupProvider cloud,
+    required bool isDark,
+    required Color primary,
+    required Color borderColor,
+  }) {
+    final muted = isDark ? AppColors.darkMuted : AppColors.muted;
+    final textPrimary = isDark ? AppColors.darkText : AppColors.ink;
+    final dangerColor = isDark ? AppColors.darkRed : AppColors.error;
+    final anyBlockingBusy = _isBusy || cloud.isBusy;
+    final account = cloud.account;
+
+    return _cardContainer(
+      borderColor: borderColor,
+      isDark: isDark,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (account == null) ...[
+            Text(
+              'اربط حساب Google لحفظ نسخ احتياطية مشفّرة داخل مجلد التطبيقات المخفي (appDataFolder) في Google Drive مجاناً، دون إمكانية وصول التطبيق أو أي طرف ثالث إلى محتوى النسخة بدون كلمة مرورك.',
+              style: GoogleFonts.alexandria(
+                fontSize: 12,
+                height: 1.5,
+                color: muted,
+              ),
+            ),
+            if (cloud.lastCloudBackupAt != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                'آخر رفع سحابي: ${_formatArabicDateTime(cloud.lastCloudBackupAt!.toLocal())}',
+                style: GoogleFonts.alexandria(
+                  fontSize: 11.5,
+                  color: muted,
+                ),
+              ),
+            ],
+            if (cloud.errorMessage != null) ...[
+              const SizedBox(height: 12),
+              _buildCloudErrorNotice(cloud.errorMessage!, dangerColor),
+            ],
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: AppButton(
+                label: 'ربط حساب Google Drive',
+                icon: Icons.cloud_sync_rounded,
+                outlined: true,
+                loading: cloud.loadingAccount,
+                onPressed: anyBlockingBusy ? null : () => _handleCloudSignIn(cloud),
+              ),
+            ),
+          ] else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(
+                    Icons.account_circle_rounded,
+                    color: primary,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: primary,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              account.displayName?.trim().isNotEmpty == true
+                                  ? account.displayName!
+                                  : 'حساب Google متصل',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.changa(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        account.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.alexandria(
+                          fontSize: 11.5,
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'تحديث النسخ السحابية',
+                  icon: cloud.loadingFiles
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(Icons.refresh_rounded, color: primary, size: 20),
+                  onPressed: anyBlockingBusy
+                      ? null
+                      : () => cloud.refreshBackups(promptIfNecessary: true),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'خيارات الحساب',
+                  enabled: !anyBlockingBusy,
+                  onSelected: (value) {
+                    if (value == 'signOut') {
+                      _handleCloudSignOut(cloud, disconnect: false);
+                    } else if (value == 'disconnect') {
+                      _handleCloudSignOut(cloud, disconnect: true);
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem<String>(
+                      value: 'signOut',
+                      child: Text('تسجيل الخروج'),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'disconnect',
+                      child: Text('إلغاء ربط الصلاحية'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              cloud.lastCloudBackupAt != null
+                  ? 'آخر رفع سحابي: ${_formatArabicDateTime(cloud.lastCloudBackupAt!.toLocal())}'
+                  : 'لم يتم رفع نسخة سحابية من هذا الجهاز بعد',
+              style: GoogleFonts.alexandria(
+                fontSize: 12,
+                color: cloud.lastCloudBackupAt != null ? textPrimary : muted,
+                fontWeight: cloud.lastCloudBackupAt != null
+                    ? FontWeight.w600
+                    : FontWeight.normal,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'يُحتفظ تلقائياً بأحدث ${ArabicNumbers.convert(GoogleDriveBackupService.maxRetainedBackups)} نسخ مشفّرة داخل مجلد التطبيقات المخفي.',
+              style: GoogleFonts.alexandria(
+                fontSize: 11.5,
+                height: 1.45,
+                color: muted,
+              ),
+            ),
+            if (cloud.errorMessage != null) ...[
+              const SizedBox(height: 12),
+              _buildCloudErrorNotice(cloud.errorMessage!, dangerColor),
+            ],
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: AppButton(
+                label: 'رفع نسخة مشفّرة إلى Google Drive',
+                icon: Icons.cloud_upload_rounded,
+                loading: cloud.busyUpload,
+                onPressed:
+                    anyBlockingBusy ? null : () => _handleCloudUpload(cloud),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Divider(height: 1, color: borderColor),
+            const SizedBox(height: 12),
+            Text(
+              'النسخ المحفوظة في Google Drive',
+              style: GoogleFonts.changa(
+                fontSize: 13.5,
+                fontWeight: FontWeight.bold,
+                color: textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (cloud.loadingFiles && cloud.cloudFiles.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 14),
+                child: Center(
+                  child: CircularProgressIndicator(strokeWidth: 2.2),
+                ),
+              )
+            else if (cloud.cloudFiles.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  'لا توجد نسخ سحابية محفوظة حالياً.',
+                  style: GoogleFonts.alexandria(fontSize: 12, color: muted),
+                ),
+              )
+            else
+              Column(
+                children: [
+                  for (var i = 0; i < cloud.cloudFiles.length; i++) ...[
+                    if (i > 0) Divider(height: 16, color: borderColor),
+                    _buildCloudFileRow(
+                      cloud: cloud,
+                      file: cloud.cloudFiles[i],
+                      primary: primary,
+                      muted: muted,
+                      textPrimary: textPrimary,
+                      dangerColor: dangerColor,
+                      anyBlockingBusy: anyBlockingBusy,
+                    ),
+                  ],
+                ],
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCloudErrorNotice(String message, Color dangerColor) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: dangerColor.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        message,
+        style: GoogleFonts.alexandria(
+          fontSize: 12,
+          height: 1.45,
+          color: dangerColor,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCloudFileRow({
+    required CloudBackupProvider cloud,
+    required CloudBackupFile file,
+    required Color primary,
+    required Color muted,
+    required Color textPrimary,
+    required Color dangerColor,
+    required bool anyBlockingBusy,
+  }) {
+    final isDownloadingThis = cloud.activeRestoreFileId == file.id;
+    final isDeletingThis = cloud.deletingFileId == file.id;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          file.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.alexandria(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: textPrimary,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '${_formatArabicDateTime(file.createdTime.toLocal())} · ${_formatArabicBytes(file.sizeBytes)}',
+          style: GoogleFonts.alexandria(
+            fontSize: 11.5,
+            color: muted,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            TextButton.icon(
+              onPressed: anyBlockingBusy
+                  ? null
+                  : () => _handleCloudRestore(cloud, file),
+              style: TextButton.styleFrom(
+                foregroundColor: primary,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: isDownloadingThis
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: primary,
+                      ),
+                    )
+                  : const Icon(Icons.cloud_download_rounded, size: 17),
+              label: Text(
+                isDownloadingThis ? 'جاري التنزيل...' : 'استعادة',
+                style: GoogleFonts.alexandria(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton.icon(
+              onPressed: anyBlockingBusy
+                  ? null
+                  : () => _handleCloudDelete(cloud, file),
+              style: TextButton.styleFrom(
+                foregroundColor: dangerColor,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: isDeletingThis
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: dangerColor,
+                      ),
+                    )
+                  : const Icon(Icons.delete_outline_rounded, size: 17),
+              label: Text(
+                'حذف',
+                style: GoogleFonts.alexandria(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -885,6 +1490,141 @@ class _RestorePasswordDialogState extends State<_RestorePasswordDialog> {
           ElevatedButton(
             onPressed: _submit,
             child: const Text('فحص الملف'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CloudUploadPasswordDialog extends StatefulWidget {
+  const _CloudUploadPasswordDialog();
+
+  @override
+  State<_CloudUploadPasswordDialog> createState() =>
+      _CloudUploadPasswordDialogState();
+}
+
+class _CloudUploadPasswordDialogState extends State<_CloudUploadPasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _passCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  bool _obscurePass = true;
+  bool _obscureConfirm = true;
+
+  @override
+  void dispose() {
+    _passCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.pop(context, _passCtrl.text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: Text(
+          'تشفير النسخة قبل الرفع السحابي',
+          style: GoogleFonts.changa(
+            fontSize: 16.5,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        content: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'أدخل كلمة مرور لتشفير النسخة محلياً قبل رفعها إلى Google Drive. ستحتاج إليها عند الاستعادة.',
+                  style: GoogleFonts.alexandria(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: isDark ? AppColors.darkMuted : AppColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _passCtrl,
+                  obscureText: _obscurePass,
+                  autofocus: true,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    labelText: 'كلمة مرور النسخة الاحتياطية',
+                    hintText: '٦ أحرف على الأقل',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePass
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 20,
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscurePass = !_obscurePass),
+                    ),
+                  ),
+                  validator: (val) {
+                    final text = val ?? '';
+                    if (text.isEmpty) return 'يرجى إدخال كلمة مرور للنسخة';
+                    if (!BackupCrypto.isValidBackupPassword(text)) {
+                      return 'يجب أن تكون كلمة المرور ٦ أحرف على الأقل';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _confirmCtrl,
+                  obscureText: _obscureConfirm,
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    labelText: 'تأكيد كلمة المرور',
+                    prefixIcon:
+                        const Icon(Icons.verified_user_outlined, size: 20),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscureConfirm
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 20,
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscureConfirm = !_obscureConfirm),
+                    ),
+                  ),
+                  validator: (val) {
+                    if ((val ?? '') != _passCtrl.text) {
+                      return 'كلمتا المرور غير متطابقتين';
+                    }
+                    return null;
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: _submit,
+            child: const Text('تشفير ورفع'),
           ),
         ],
       ),

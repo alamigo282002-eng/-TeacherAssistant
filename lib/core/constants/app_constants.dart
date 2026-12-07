@@ -70,7 +70,16 @@ class AppConstants {
   static const String developerWhatsAppNumber = '01068970415';
 
   // Privacy Policy URL (GitHub Pages hosted)
-  static const String privacyPolicyUrl = 'https://tutorly-app.github.io/privacy-policy';
+  static const String privacyPolicyUrl =
+      'https://alamigo282002-eng.github.io/-TeacherAssistant/privacy-policy.html';
+
+  // Google Sign-In & Drive AppData Cloud Backup (OAuth Client ID — public app identifier)
+  static const String googleWebClientId =
+      '110670671702-6tjlv4t1hl3j2vh2eakftff7c7606ift.apps.googleusercontent.com';
+  static const String googleDriveAppDataScope =
+      'https://www.googleapis.com/auth/drive.appdata';
+  static const String prefCloudAccountEmail = 'cloud_account_email';
+  static const String prefCloudLastBackupAt = 'cloud_last_backup_at';
 
   // App Version & Release Info
   static const String appName = 'Tutorly';

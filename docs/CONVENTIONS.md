@@ -94,7 +94,7 @@ Screen/Widget  →  Provider  →  Repository  →  DatabaseHelper
 
 ## 10. الاختبارات
 
-- 53 ملف اختبار في `test/`؛ اختبارات Repository/Provider تستخدم `DatabaseHelper.setMockDatabase` أو `sqflite_common_ffi` حيث يناسب.
+- 54 ملف اختبار في `test/`؛ اختبارات Repository/Provider تستخدم `DatabaseHelper.setMockDatabase` أو `sqflite_common_ffi` حيث يناسب.
 - التطبيق يعمل بوضع Offline-First دون Firebase؛ أي خدمة سحابية إضافية يجب أن تكون اختيارية وغير حاجزة.
 - أي إصلاح منطقي مالي/حضور/امتحانات يحتاج اختبارًا يعيد إنتاج الخطأ أولًا.
 - شغّل `C:\flutter\bin\flutter.bat test` قبل الإنهاء ووثّق أي فشل قائم.

@@ -28,8 +28,12 @@ import 'features/students/students_provider.dart';
 
 import 'data/database/database_helper.dart';
 import 'core/services/background_optimization_service.dart';
+import 'core/services/backup_manager.dart';
+import 'core/services/google_auth_service.dart';
+import 'core/services/google_drive_cloud_service.dart';
 import 'data/repositories/pdf_exam_repository.dart';
 import 'features/pdf_exam/pdf_exams_provider.dart';
+import 'features/settings/cloud_backup_provider.dart';
 
 class TeacherAssistantApp extends StatefulWidget {
   static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -80,6 +84,15 @@ class _TeacherAssistantAppState extends State<TeacherAssistantApp> with WidgetsB
         Provider(create: (_) => ActivityLogRepository()),
         Provider(create: (_) => PdfExamRepository()),
         Provider(create: (_) => BackupRepository()),
+        Provider<CloudAuthGateway>(create: (_) => GoogleAuthService()),
+        Provider<GoogleDriveBackupService>(
+          create: (ctx) => GoogleDriveBackupService(
+            auth: ctx.read<CloudAuthGateway>(),
+            localBackupService: LocalBackupService(
+              repository: ctx.read<BackupRepository>(),
+            ),
+          ),
+        ),
 
         // -------------------------------------------------------------
         // 2. PRESENTATION / STATE MANAGEMENT LAYER (DEPENDENCY INJECTION)
@@ -149,6 +162,12 @@ class _TeacherAssistantAppState extends State<TeacherAssistantApp> with WidgetsB
           create: (ctx) => PdfExamsProvider(
             repo: ctx.read<PdfExamRepository>(),
           )..load(),
+        ),
+        ChangeNotifierProvider(
+          create: (ctx) => CloudBackupProvider(
+            auth: ctx.read<CloudAuthGateway>(),
+            drive: ctx.read<GoogleDriveBackupService>(),
+          )..initialize(),
         ),
       ],
       child: Consumer<SettingsProvider>(

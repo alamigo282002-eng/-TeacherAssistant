@@ -811,7 +811,12 @@ void main() {
       await tester.runAsync(() async {
         await tester.tap(find.text('فحص الملف'));
         await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 150));
+        final deadline = DateTime.now().add(const Duration(seconds: 15));
+        while (find.text('معاينة قبل الاستعادة').evaluate().isEmpty &&
+            DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          await tester.pump();
+        }
         await tester.pump();
       });
       await tester.pumpAndSettle();
@@ -821,7 +826,12 @@ void main() {
       await tester.runAsync(() async {
         await tester.tap(find.text('استعادة واستبدال البيانات'));
         await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 400));
+        final deadline = DateTime.now().add(const Duration(seconds: 15));
+        while (find.textContaining('تمت استعادة النسخة الاحتياطية').evaluate().isEmpty &&
+            DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          await tester.pump();
+        }
         await tester.pump();
       });
       await tester.pumpAndSettle();

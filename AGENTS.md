@@ -5,11 +5,11 @@
 
 ## 1. ما هو المشروع؟
 
-تطبيق Flutter (Android + Web) لإدارة عمل المدرّس الخصوصي: مجموعات، طلاب، حضور، امتحانات، شهادات، مصروفات، مدفوعات، تقارير، ملاحظات، سجل نشاطات، سلة محذوفات، ونسخ احتياطي محلي مشفّر.
+تطبيق Flutter (Android + Web) لإدارة عمل المدرّس الخصوصي: مجموعات، طلاب، حضور، امتحانات، شهادات، مصروفات، مدفوعات، تقارير، ملاحظات، سجل نشاطات، سلة محذوفات، ونسخ احتياطي محلي وسحابي مشفّر.
 - اللغة والواجهة: عربية بالكامل، RTL.
 - المعمارية: `Provider` + `ChangeNotifier`، وطبقة `Repositories` فوق SQLite عبر `sqflite`.
 - قاعدة البيانات: `teacher_assistant.db` — الإصدار **5**، 14 جدولًا (32 فهرسًا)، WAL + Foreign Keys.
-- السحابة اختيارية: Cloudflare Worker + D1 للاختبارات الأونلاين + Gemini لتوليد/استخراج امتحانات PDF (لا يوجد Firebase حاليًا).
+- السحابة اختيارية: Cloudflare Worker + D1 للاختبارات الأونلاين + Gemini لتوليد/استخراج امتحانات PDF + Google Sign-In وDrive AppData (`appDataFolder`) للنسخ السحابي المشفّر (لا يوجد Firebase حاليًا).
 - المبدأ: **Offline-First** — كل العمليات الأساسية يجب أن تعمل دون إنترنت.
 
 Dart SDK: `^3.12.2` | نسخة التطبيق: `1.0.0+1` | التطبيق: `com.tutorly.app`
@@ -43,7 +43,7 @@ lib/
   data/models/              نماذج البيانات (toMap/fromMap/copyWith)
   data/repositories/        12 Repository (المصدر الوحيد لـ SQL)
   features/<feature>/       الشاشات + widgets + <name>_provider.dart
-test/                       53 ملف اختبار
+test/                       54 ملف اختبار
 android/                    Manifest + التوقيع + الأصول
 cloudflare_worker_quiz.js   Worker + D1 للاختبارات الأونلاين
 ```

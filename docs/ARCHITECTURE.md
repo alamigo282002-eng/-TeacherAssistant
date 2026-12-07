@@ -10,6 +10,7 @@ Tutorly تطبيق Flutter أحادي الحزمة (Android + Web) لإدارة 
 |---|---|---|
 | SQLite (`sqflite`) | كل البيانات الأساسية | نعم |
 | Cloudflare Worker + D1 | اختبارات أونلاين ونشرها | لا |
+| Google Sign-In + Drive AppData | نسخ احتياطي سحابي مشفّر (`appDataFolder`) | لا |
 | Gemini API | استخراج أسئلة من PDF | لا |
 | `local_auth` | بصمة/وجه لقفل التطبيق | لا |
 
@@ -55,8 +56,8 @@ Services (cross-cutting): PDF, quiz extractor, widget, background optimization
 
 ## 4. إدارة الحالة (`lib/app.dart`)
 
-- `MultiProvider` يسجّل **11 Repository** كمزوّدات (بالإضافة إلى `AppLockRepository` في `LockProvider`؛ الإجمالي 12 مستودعًا) ثم **12 Provider** (حسب `lib/app.dart`).
-- Provider مشترك: `SettingsProvider`, `LockProvider`, `ActivityLogProvider`.
+- `MultiProvider` يسجّل **11 Repository** كمزوّدات (بالإضافة إلى `AppLockRepository` في `LockProvider`؛ الإجمالي 12 مستودعًا) وخدمات النسخ السحابي (`CloudAuthGateway`, `GoogleDriveBackupService`) ثم **13 Provider** (حسب `lib/app.dart`).
+- Providers مشتركة: `SettingsProvider`, `LockProvider`, `ActivityLogProvider`, `CloudBackupProvider` (غير حاجز عند بدء التشغيل).
 - Providers ميزات: `GroupsProvider`, `StudentsProvider`, `AttendanceProvider`, `HomeProvider`, `ExamsProvider`, `FinanceProvider`, `NotesProvider`, `ReportsProvider`, `PdfExamsProvider`.
 - `Consumer<SettingsProvider>` في الجذر ينتظر `initialized` قبل بناء `MaterialApp`، ثم يختار Splash/Onboarding/MainShell حسب الإعدادات.
 - الثيم: فاتح/داكن/مخصص، خطوط Google Fonts، و`Directionality.rtl` على الجذر.
@@ -118,11 +119,15 @@ Services (cross-cutting): PDF, quiz extractor, widget, background optimization
 - المفاتيح الافتراضية مكتوبة في `AppConstants` (SEC-01) ويُفضّل مفتاح المستخدم `prefGeminiApiKey`.
 - أسماء النماذج غير مؤكدة (AI-01) ولا يوجد `maxOutputTokens` (AI-02).
 
+### النسخ الاحتياطي المحلي والسحابي المشفّر
+- محليًا (Offline-First): `BackupScreen` → `LocalBackupService` → `BackupRepository` → `DatabaseHelper.exportAll/importAll` عبر تشفير `AES-256-GCM` + `PBKDF2-HMAC-SHA256` (`BackupCrypto`).
+- سحابيًا (اختياري عبر Google Drive AppData): `BackupScreen` → `CloudBackupProvider` → `GoogleDriveBackupService` (`appDataFolder`, احتفاظ بـ 5 نسخ) + `GoogleAuthService` (`google_sign_in` 7.2.0) دون تخزين كلمة المرور أو قراءة باقي ملفات Drive.
+
 ## 8. قرارات معمارية وكيف تُطبَّق
 
 | القرار | التطبيق | ملاحظة |
 |---|---|---|
-| Offline-First | كل القراءات/الكتابات عبر SQLite فقط | لا توجد مزامنة سحابية في الـ Repositories |
+| Offline-First | كل القراءات/الكتابات عبر SQLite فقط | لا توجد مزامنة سحابية في الـ Repositories؛ الرفع السحابي لقطة `.tutorlybak` اختيارية |
 | Provider بدل Riverpod/Bloc | `ChangeNotifierProvider` + `context.watch` | بسيط ومناسب لحجم المشروع |
 | Repository Pattern | SQL داخل `data/repositories` | ملتزم بالكامل في الشاشات |
 | نماذج immutable | `copyWith` و`toMap/fromMap` | لا يوجد freezed/build_runner |
@@ -132,4 +137,4 @@ Services (cross-cutting): PDF, quiz extractor, widget, background optimization
 ## 9. نقاط هشّة يجب معرفتها قبل أي تعديل
 
 1. **EXM-02:** درجات فارغة لا تُحذف في `saveResults`.
-2. **SEC-01/SEC-04:** مفاتيح Gemini في الكود وتوقيع debug.
+2. **SEC-01:** المفاتيح الافتراضية لـ Gemini في `AppConstants` لا تزال تتطلب نقلًا لخادم وسيط (`SEC-04` أُغلقت بتوقيع release محلي).

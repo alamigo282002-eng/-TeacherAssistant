@@ -95,7 +95,7 @@
 | الشاشة | الملف | الحالة/البيانات | تنتقل إلى |
 |---|---|---|---|
 | الإعدادات | `settings/settings_screen.dart` | `SettingsProvider` + `LockProvider` | Backup, Trash, Fonts, ThemeCustomization, Privacy, WhatsAppTemplates, AppSetup, DeveloperOptions |
-| النسخ الاحتياطي | `settings/backup_screen.dart` | `BackupRepository` + `LocalBackupService` | تصدير/مشاركة نسخة `.tutorlybak` مشفّرة (`PBKDF2 + AES-256-GCM`) واستعادتها ذريًا |
+| النسخ الاحتياطي | `settings/backup_screen.dart` | `BackupRepository` + `LocalBackupService` + `CloudBackupProvider` | تصدير/مشاركة نسخة `.tutorlybak` مشفّرة محليًا، وربط Google Drive AppData للنسخ السحابي المشفّر واستعادتها ذريًا |
 | الخطوط | `settings/font_settings_screen.dart` | `SettingsProvider` | — |
 | سياسة الخصوصية | `settings/privacy_policy_screen.dart` | ثابتة | — |
 | قوالب واتساب | `settings/whatsapp_templates_screen.dart` | `SettingsProvider` | — |
@@ -112,7 +112,7 @@
 5. النظام ومعلومات التطبيق — أذونات الملفات والبطارية + الإصدار وسجل التحديثات + خيارات المطور (عند تفعيلها).
 6. بطاقة «عن التطبيق».
 
-> **ملاحظة:** أُزيل نظام الإشعارات المحلية بالكامل (`notification_settings_screen.dart` و`notifications_center_screen.dart`) في 2026-11-16، كما تمت إزالة كارت المعلم وبلوك النسخ الاحتياطي والمزامنة السحابية وتسجيل الدخول بحساب Google وحُذفت `teacher_subjects_screen.dart` و`teacher_card_screen.dart` و`auth_sync_screen.dart` و`login_screen.dart` بالكامل (انظر `KNOWN-ISSUES.md` §12 و§15).
+> **ملاحظة:** أُزيل نظام الإشعارات المحلية بالكامل (`notification_settings_screen.dart` و`notifications_center_screen.dart`) وكارت المعلم القديم في 2026-11-16، ثم أُعيد بناء النسخ الاحتياطي المحلي المشفّر (المرحلة 2) وإضافة النسخ السحابي الاختياري عبر Google Drive `appDataFolder` داخل `BackupScreen` (المرحلة 3) بديلًا آمنًا عن شاشات `auth_sync_screen.dart` المحذوفة (انظر `KNOWN-ISSUES.md` §12 و§15).
 
 ### 3.7 أدوات مشتركة
 

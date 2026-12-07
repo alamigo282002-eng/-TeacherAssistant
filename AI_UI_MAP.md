@@ -1,5 +1,5 @@
 @META
-generated=2026-12-07T05:45:00Z|commit=working-tree|dart_files_in_lib=154
+generated=2026-12-07T11:10:00Z|commit=working-tree|dart_files_in_lib=157
 
 @THEME
 light_hex|bg=#FFF3EBD6|card=#FFFAF6EA|cardAlt=#FFFFFFFF|ink=#FF02110C|muted=#9902110C|primary=#FF1A422F|border=#FFE2D9C0|red=#FFC84B31|orange=#FFD97706|secondary=#FF2F6B4D|secondaryContainer=#1F1A422F|navActiveBg=#1F1A422F|navActiveIcon=#FF1A422F|src=lib/core/theme/app_theme.dart
@@ -95,6 +95,7 @@ FinanceProvider|lib/features/finance/finance_provider.dart|state:transactions:Li
 NotesProvider|lib/features/notes/notes_provider.dart|state:notes:List<NoteModel>,generalNotes:List<NoteModel>,pinnedNotes:List<NoteModel>,loading:bool,errorMessage:String?|methods:loadNotes()->Future<void>,addNote(NoteModel)->Future<void>,updateNote(NoteModel)->Future<void>,deleteNote(String)->Future<void>,togglePin(String)->Future<void>|reg:MultiProvider, lib/app.dart
 ReportsProvider|lib/features/reports/reports_provider.dart|state:loading:bool,errorMessage:String?|methods:getGroupMonthlyAttendanceReport(String,int,int)->Future<Map<String,dynamic>>,getStudentAttendanceReport(String,DateTime,DateTime)->Future<Map<String,dynamic>>,getExamPerformanceReport(String)->Future<Map<String,dynamic>>,resetAllPoints()->Future<bool>|reg:MultiProvider, lib/app.dart
 PdfExamsProvider|lib/features/pdf_exam/pdf_exams_provider.dart|state:exams:List<PdfExamModel>,loading:bool,errorMessage:String?|methods:load()->Future<void>,add(PdfExamModel)->Future<void>,update(PdfExamModel)->Future<void>,delete(String)->Future<void>|reg:MultiProvider, lib/app.dart
+CloudBackupProvider|lib/features/settings/cloud_backup_provider.dart|state:account:GoogleAccountSession?,cloudFiles:List<CloudBackupFile>,lastCloudBackupAt:DateTime?,initialized:bool,isSignedIn:bool,loadingAccount:bool,loadingFiles:bool,busyUpload:bool,busyRestore:bool,activeRestoreFileId:String?,deletingFileId:String?,isBusy:bool,errorMessage:String?|methods:initialize()->Future<void>,signIn()->Future<bool>,refreshBackups({bool promptIfNecessary,bool silent})->Future<void>,uploadBackup({required String password,int kdfIterations})->Future<CloudBackupUploadResult?>,downloadBackupBytes(String)->Future<Uint8List?>,deleteBackup(String)->Future<bool>,signOut()->Future<void>,disconnectAccount()->Future<void>,clearError()->void|reg:MultiProvider, lib/app.dart
 
 @ROUTES
 nav|imperative Navigator.push (no route table)
@@ -458,12 +459,17 @@ nav|imperative Navigator.push (no route table)
   A: <dyn:expr>|tap -> dialog:ConfirmationDialog
   E: -
 [BackupScreen] lib/features/settings/backup_screen.dart
-  P: SettingsProvider, LockProvider, GroupsProvider, StudentsProvider, AttendanceProvider, ExamsProvider, HomeProvider, FinanceProvider, NotesProvider, ReportsProvider, ActivityLogProvider, PdfExamsProvider
+  P: SettingsProvider, CloudBackupProvider, LockProvider, GroupsProvider, StudentsProvider, AttendanceProvider, ExamsProvider, HomeProvider, FinanceProvider, NotesProvider, ReportsProvider, ActivityLogProvider, PdfExamsProvider
   W: Scaffold
     appBar: AppBar("النسخ الاحتياطي والاستعادة")
-    body: ListView > ("حماية البيانات محلياً بالكامل") + ("إنشاء نسخة احتياطية مشفّرة") + AppButton("حفظ النسخة على الجهاز") + AppButton("مشاركة النسخة الاحتياطية") + ("استعادة نسخة احتياطية") + AppButton("اختيار ملف للاستعادة")
+    body: ListView > ("حماية البيانات محلياً بالكامل") + ("إنشاء نسخة احتياطية مشفّرة") + AppButton("حفظ النسخة على الجهاز") + AppButton("مشاركة النسخة الاحتياطية") + [cond:cloud != null] ("النسخ السحابي المشفّر (Google Drive)" + [cond:account == null] AppButton("ربط حساب Google Drive") + [cond:account != null] (AccountCard + AppButton("رفع نسخة مشفّرة إلى Google Drive") + "النسخ المحفوظة في Google Drive" + CloudFileRows("استعادة", "حذف"))) + ("استعادة نسخة احتياطية") + AppButton("اختيار ملف للاستعادة")
   A: "حفظ النسخة على الجهاز"|tap -> call:LocalBackupService.exportAndSaveToDevice
   A: "مشاركة النسخة الاحتياطية"|tap -> call:LocalBackupService.exportAndShare
+  A: "ربط حساب Google Drive"|tap -> act:CloudBackupProvider.signIn()
+  A: "رفع نسخة مشفّرة إلى Google Drive"|tap -> [cond:passwordFormEmpty] dialog:_CloudUploadPasswordDialog -> act:CloudBackupProvider.uploadBackup()
+  A: "استعادة" (سحابي)|tap -> act:CloudBackupProvider.downloadBackupBytes() -> dialog:_RestorePasswordDialog -> dialog:PreviewRestoreDialog -> call:LocalBackupService.restoreFromEncryptedBytes
+  A: "حذف" (سحابي)|tap -> dialog:ConfirmationDialog -> act:CloudBackupProvider.deleteBackup()
+  A: "تسجيل الخروج" / "إلغاء ربط الصلاحية"|select -> act:CloudBackupProvider.signOut() / disconnectAccount()
   A: "اختيار ملف للاستعادة"|tap -> dialog:_RestorePasswordDialog -> dialog:PreviewRestoreDialog -> call:LocalBackupService.restoreFromEncryptedBytes
   E: -
 [PrivacyPolicyScreen] lib/features/settings/privacy_policy_screen.dart
