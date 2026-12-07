@@ -116,7 +116,7 @@ Services (cross-cutting): PDF, quiz extractor, widget, background optimization
 - CORS حاليًا `*`؛ يُفضّل تقييد الأصل.
 
 ### Gemini
-- المفاتيح الافتراضية مكتوبة في `AppConstants` (SEC-01) ويُفضّل مفتاح المستخدم `prefGeminiApiKey`.
+- أُخرجت المفاتيح النصية من `AppConstants` (`SEC-01`)، ويُمرَّر المفتاح الافتراضي وقت البناء عبر `--dart-define=GEMINI_API_KEY=...` أو من `prefGeminiApiKey`، مع خطة تمرير الطلبات عبر وسيط `Cloudflare Worker` عند تفعيل الاشتراكات.
 - أسماء النماذج غير مؤكدة (AI-01) ولا يوجد `maxOutputTokens` (AI-02).
 
 ### النسخ الاحتياطي المحلي والسحابي المشفّر
@@ -137,4 +137,4 @@ Services (cross-cutting): PDF, quiz extractor, widget, background optimization
 ## 9. نقاط هشّة يجب معرفتها قبل أي تعديل
 
 1. **EXM-02:** درجات فارغة لا تُحذف في `saveResults`.
-2. **SEC-01:** المفاتيح الافتراضية لـ Gemini في `AppConstants` لا تزال تتطلب نقلًا لخادم وسيط (`SEC-04` أُغلقت بتوقيع release محلي).
+2. **SEC-01/SEC-04:** أُخرجت المفاتيح النصية لـ Gemini من المصدر (`--dart-define` / مفتاح المستخدم)، وتوقيع release مضبوط محليًا عبر `android/key.properties`.

@@ -190,5 +190,14 @@ void main() {
         reason: 'علامة السحابة SyncIndicatorWidget ما زالت مستخدمة في ترويسة الصفحة الرئيسية',
       );
     });
+
+    test('لا يحتوي أي ملف في lib/ على مفاتيح Gemini API مكتوبة صراحةً (SEC-01)', () {
+      final hits = referencingFiles('AQ.Ab8RN6');
+      expect(
+        hits,
+        isEmpty,
+        reason: 'تم العثور على مفتاح Gemini API مكتوب في المصدر: $hits',
+      );
+    });
   });
 }

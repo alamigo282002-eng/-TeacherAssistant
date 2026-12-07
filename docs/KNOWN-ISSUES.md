@@ -17,7 +17,7 @@
 |---|---|---|---|
 | 1 | ~~**ARCH-07** كل الكتابات تفشل دون تهيئة Firebase~~ ✅ أُزيلت Firebase/CloudSync بالكامل 2026-11-26 | فقدان كل إدخال جديد على جهاز بلا إنترنت/Play Services | أُزيلت `cloud_sync_service.dart` وحزم Firebase نهائيًا |
 | 2 | ~~**SEC-04** Release موقّع بمفتاح debug~~ ✅ مُغلقة 2026-12-07 (توقيع `release` عبر `android/key.properties`) | توقيع مستقل للـ Debug والـ Release دون أسرار في المصدر | `android/app/build.gradle.kts` |
-| 3 | **SEC-01/02** مفاتيح Gemini في الكود | استنزاف الحصة وتسريب المفتاح | `app_constants.dart:65-70`, `ai_exam_service.dart:139-140` |
+| 3 | ~~**SEC-01/02** مفاتيح Gemini في الكود~~ ✅ أُخرجت المفاتيح النصية 2026-12-07 (`--dart-define` / مفتاح المستخدم؛ والوسيط السحابي لاحقًا) | منع تسريب المفاتيح في المصدر وGit | `lib/core/constants/app_constants.dart` |
 | 4 | ~~**GRP-01** مسح `grade` عند تعديل المجموعة~~ ✅ مُغلقة 2026-11-16 | أُزيل حقل الصف ولون المجموعة بالكامل بناءً على طلب المعلم | `group_model.dart` · `add_edit_group_screen.dart` |
 | 5 | ~~**FIN-01** سداد مكرر عند إعادة الحفظ~~ ✅ مُغلقة 2026-11-13 | أرقام مالية خاطئة | `finance_provider.dart` + `payment_repository.dart` |
 | 6 | ~~**FIN-02** تقرير مالي يستعلم عمودًا غير موجود~~ ✅ مُغلقة 2026-11-16 | تقرير فارغ/خطأ مخفي | `attendance_reports_screen.dart:730-738` |
@@ -30,8 +30,8 @@
 
 | ID | الملاحظة | الأولوية | الثقة |
 |---|---|---|---|
-| SEC-01 | مفاتيح Gemini API داخل الكود | عالية | متأكد |
-| SEC-02 | مفتاح المستخدم لا يُحترم | عالية | متأكد |
+| SEC-01 | ~~مفاتيح Gemini API داخل الكود~~ ✅ أُخرجت 2026-12-07 (`String.fromEnvironment`) | — | — |
+| SEC-02 | مفتاح المستخدم لا يُحترم (حاليًا يتقدّم في `SettingsProvider`، والباقي نقل الطلب للوسيط الخادم مع الاشتراكات) | متوسطة | متأكد |
 | SEC-03 | ~~سياسة الخصوصية تنفي الإرسال السحابي~~ ✅ محدّثة 2026-11-26 | — | — |
 | SEC-04 | ~~توقيع Release بمفتاح debug~~ ✅ مُغلقة 2026-12-07 (`key.properties`) | — | — |
 | SEC-05 | PIN بـ SHA-256 مرة واحدة | متوسطة | متأكد |
@@ -115,7 +115,7 @@ PDF-01 حفظ في dispose (متوسطة) · PDF-02 لا إصدار للكاش (
 
 ## 16. حالة الاختبارات والتحليل
 
-- `C:\flutter\bin\flutter.bat test --no-pub --reporter compact` (**2026-12-07 — بعد تنفيذ المرحلة 3 وإبراز نقاط التسجيل بحساب Google**): **287 ناجح / 0 فاشل** عبر 54 ملف اختبار (Exit 0).
+- `C:\flutter\bin\flutter.bat test --no-pub --reporter compact` (**2026-12-07 — بعد إخراج مفاتيح Gemini النصية والمرحلة 3**): **288 ناجح / 0 فاشل** عبر 54 ملف اختبار (Exit 0).
 - `C:\flutter\bin\flutter.bat analyze --no-pub`: تعلّق لأكثر من 95 ثانية في بيئة التطوير الحالية (لم يكتمل).
 - المرجع التاريخي وقت التدقيق (2026-11-04): كان `134 ناجح / 26 فاشل (23 ARCH-07)` و`26 ملاحظة تحليل`.
 
@@ -136,5 +136,6 @@ PDF-01 حفظ في dispose (متوسطة) · PDF-02 لا إصدار للكاش (
 | **حزمة تنظيف المستودع (Phase 1)** | 2026-12-06 | حذف الملفات والأصول غير المستخدمة ومخلفات التطوير في الجذر و`docs/` و`assets/`، حذف 6 ملفات ميتة في `lib/` وتنظيف `SettingsProvider`/`AppConstants` و`MockDataGenerator`، تصدير `PdfExamRepository` في `repositories.dart`، ونقل استعلام SQL من `attendance_reports_screen.dart` إلى `PaymentRepository.getDailyPositivePaidByStudent`. | `lib/data/repositories/repositories.dart` · `lib/data/repositories/payment_repository.dart` · `lib/features/reports/screens/attendance_reports_screen.dart` · `lib/features/settings/settings_provider.dart` · `lib/core/utils/mock_data_generator.dart` — الاختبارات: `test/dead_code_regression_test.dart` · `test/developer_testing_controls_test.dart` |
 | **النسخ الاحتياطي المشفّر والاستعادة الشاملة (Phase 2)** | 2026-12-07 | بناء نظام النسخ الاحتياطي المحلي المشفّر (`PBKDF2-HMAC-SHA256` 100k + `AES-256-GCM` مع AAD) بصيغة `.tutorlybak` عبر `BackupCrypto` و`DatabaseHelper.exportAll/importAll` (13 جدول مستخدم بترتيب FK داخل transaction مع حماية `app_lock`) و`BackupRepository` (شاملًا `online_quiz_drafts_v1` وتفضيلات المعلم مع عزل الأسرار) و`LocalBackupService` (Isolate `compute` + حفظ/مشاركة) و`BackupScreen` (معاينة قبل الاستبدال + إعادة تحميل الـ 12 Provider وتصفير الكاش) وإصلاح التفاف `Material`/`Flexible` في `SettingsScreen` و`AppButton`. | `lib/core/utils/backup_crypto.dart` · `lib/data/database/database_helper.dart` · `lib/data/repositories/backup_repository.dart` · `lib/core/services/backup_manager.dart` · `lib/features/settings/backup_screen.dart` · `lib/features/settings/settings_screen.dart` — الاختبارات: `test/encrypted_backup_restore_test.dart` (`276/276`) |
 | **النسخ السحابي المشفّر عبر Google Drive AppData (Phase 3)** | 2026-12-07 | إضافة المصادقة الاختيارية بحساب Google (`google_sign_in` 7.2.0 بنطاق `drive.appdata` فقط) عبر `GoogleAuthService` و`GoogleDriveBackupService` (`appDataFolder`، رفع multipart لملف `.tutorlybak` مشفّر محليًا مع احتفاظ بـ 5 نسخ وتجديد رمز 401 تلقائيًا) و`CloudBackupProvider` وربطها داخل `BackupScreen` و`SettingsScreen` و`ReportsScreen` و`OnboardingScreen` و`HomeScreen` و`PrivacyPolicyScreen`، وإضافة صفحة `docs/privacy-policy.html` وتهيئة عميل Web في `web/index.html`. | `lib/core/services/google_auth_service.dart` · `lib/core/services/google_drive_cloud_service.dart` · `lib/features/settings/cloud_backup_provider.dart` · `lib/features/settings/backup_screen.dart` · `lib/features/settings/settings_screen.dart` · `lib/features/reports/reports_screen.dart` · `lib/features/onboarding/onboarding_screen.dart` · `lib/features/home/home_screen.dart` · `docs/privacy-policy.html` — الاختبارات: `test/cloud_backup_drive_test.dart` (`287/287`) |
+| **SEC-01 / تنظيف مفاتيح Gemini من المصدر** | 2026-12-07 | إزالة المفاتيح الثلاثة النصية من `AppConstants` واستبدالها بـ `String.fromEnvironment('GEMINI_API_KEY')` / `GEMINI_API_KEYS` (مع إخفاء أمثلة `docs/ROADMAP.md`/`ROADMAP.pdf` وحظر `secrets.json`/`dart_defines.json` في `.gitignore` وإضافة فحص انحدار في `dead_code_regression_test.dart`). | `lib/core/constants/app_constants.dart` · `.gitignore` · `test/dead_code_regression_test.dart` |
 
 > **ملاحظة:** كان ARCH-06 («منع تكرار السداد بالذاكرة فقط») يتحقق — القفل `_pendingOperations` وحده لا يكفي. صار الآن له حارس على مستوى معاملة قاعدة البيانات في كلٍ من الدفع الفردي والجماعي.
